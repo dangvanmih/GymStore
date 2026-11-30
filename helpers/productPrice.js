@@ -48,6 +48,7 @@ module.exports.calculateProductPrice = (item) => {
   };
 };
 
+// Hàm hỗ trợ tính giá sau khi giảm giá và làm tròn giá.
 module.exports.calculatePriceNew = (price, discountPercentage) => {
   const basePrice = Number(price) || 0;
   const discount = Number(discountPercentage) || 0;

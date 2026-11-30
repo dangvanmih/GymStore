@@ -23,7 +23,7 @@ module.exports.cartId = async (req, res, next) => {
       await cart.save();
 
     }
-
+    // Nếu người dùng đã đăng nhập thì xóa bỏ thời hạn hết hạn của giỏ hàng, vì giỏ hàng của người dùng sẽ được lưu vĩnh viễn.
     if (req.user) {
       if (cart.expiresAt) {
         cart.expiresAt = undefined;

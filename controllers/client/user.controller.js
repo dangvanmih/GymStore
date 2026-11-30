@@ -10,9 +10,15 @@ const Address = require("../../models/address.model");
 module.exports.profile = async (req, res) => {
   if (!req.user) return res.redirect("/user/login");
   try {
-    const user = await User.findById(req.user._id).select("firstName lastName email phone");
+    const user = await User.findById(req.user._id).select(
+      "firstName lastName email phone",
+    );
     if (!user) return res.redirect("/user/login");
-    return res.render("client/pages/user/profile", { pageTitle: "Thông tin cá nhân", user, accountSection: "profile" });
+    return res.render("client/pages/user/profile", {
+      pageTitle: "Thông tin cá nhân",
+      user,
+      accountSection: "profile",
+    });
   } catch (error) {
     console.log("Lỗi tải hồ sơ khách hàng:", error);
     req.flash("error", "Không thể tải hồ sơ lúc này.");
@@ -26,10 +32,18 @@ module.exports.addresses = async (req, res) => {
     const ownerId = String(req.user._id);
     const [user, addresses] = await Promise.all([
       User.findById(ownerId).select("firstName lastName email phone"),
-      Address.find({ $or: [{ owner_id: ownerId }, { customer_id: ownerId }] }).sort({ isDefault: -1, createdAt: -1 }).lean()
+      Address.find({ $or: [{ owner_id: ownerId }, { customer_id: ownerId }] })
+        .sort({ isDefault: -1, createdAt: -1 })
+        .lean(),
     ]);
     if (!user) return res.redirect("/user/login");
-    return res.render("client/pages/user/addresses", { pageTitle: "Sổ địa chỉ", user, addresses, editingAddress: null, accountSection: "addresses" });
+    return res.render("client/pages/user/addresses", {
+      pageTitle: "Sổ địa chỉ",
+      user,
+      addresses,
+      editingAddress: null,
+      accountSection: "addresses",
+    });
   } catch (error) {
     console.log("Lỗi tải sổ địa chỉ:", error);
     req.flash("error", "Không thể tải sổ địa chỉ lúc này.");
@@ -43,11 +57,22 @@ module.exports.editAddress = async (req, res) => {
     const ownerId = String(req.user._id);
     const [user, addresses, editingAddress] = await Promise.all([
       User.findById(ownerId).select("firstName lastName email phone"),
-      Address.find({ $or: [{ owner_id: ownerId }, { customer_id: ownerId }] }).sort({ isDefault: -1, createdAt: -1 }).lean(),
-      Address.findOne({ _id: req.params.addressId, $or: [{ owner_id: ownerId }, { customer_id: ownerId }] }).lean()
+      Address.find({ $or: [{ owner_id: ownerId }, { customer_id: ownerId }] })
+        .sort({ isDefault: -1, createdAt: -1 })
+        .lean(),
+      Address.findOne({
+        _id: req.params.addressId,
+        $or: [{ owner_id: ownerId }, { customer_id: ownerId }],
+      }).lean(),
     ]);
     if (!user || !editingAddress) return res.redirect("/user/addresses");
-    return res.render("client/pages/user/addresses", { pageTitle: "Chỉnh sửa địa chỉ", user, addresses, editingAddress, accountSection: "addresses" });
+    return res.render("client/pages/user/addresses", {
+      pageTitle: "Chỉnh sửa địa chỉ",
+      user,
+      addresses,
+      editingAddress,
+      accountSection: "addresses",
+    });
   } catch (error) {
     req.flash("error", "Không tìm thấy địa chỉ cần chỉnh sửa.");
     return res.redirect("/user/addresses");
@@ -58,20 +83,36 @@ module.exports.updateAddress = async (req, res) => {
   if (!req.user) return res.redirect("/user/login");
   try {
     const ownerId = String(req.user._id);
-    const fields = ["recipientName", "phone", "province", "district", "ward", "streetAddress"];
-    const values = Object.fromEntries(fields.map(field => [field, String(req.body[field] || "").trim()]));
-    if (fields.some(field => !values[field])) {
+    const fields = [
+      "recipientName",
+      "phone",
+      "province",
+      "district",
+      "ward",
+      "streetAddress",
+    ];
+    const values = Object.fromEntries(
+      fields.map((field) => [field, String(req.body[field] || "").trim()]),
+    );
+    if (fields.some((field) => !values[field])) {
       req.flash("error", "Vui lòng điền đầy đủ thông tin địa chỉ.");
       return res.redirect(`/user/addresses/${req.params.addressId}/edit`);
     }
-    const address = await Address.findOne({ _id: req.params.addressId, $or: [{ owner_id: ownerId }, { customer_id: ownerId }] });
+    const address = await Address.findOne({
+      _id: req.params.addressId,
+      $or: [{ owner_id: ownerId }, { customer_id: ownerId }],
+    });
     if (!address) return res.redirect("/user/addresses");
     const makeDefault = req.body.isDefault === "on";
-    if (makeDefault) await Address.updateMany({ $or: [{ owner_id: ownerId }, { customer_id: ownerId }] }, { $set: { isDefault: false } });
+    if (makeDefault)
+      await Address.updateMany(
+        { $or: [{ owner_id: ownerId }, { customer_id: ownerId }] },
+        { $set: { isDefault: false } },
+      );
     Object.assign(address, values, {
       label: String(req.body.label || "Nhà riêng").trim(),
       email: String(req.body.email || "").trim(),
-      isDefault: makeDefault || address.isDefault
+      isDefault: makeDefault || address.isDefault,
     });
     await address.save();
     req.flash("success", "Đã cập nhật địa chỉ.");
@@ -86,8 +127,13 @@ module.exports.setDefaultAddress = async (req, res) => {
   if (!req.user) return res.redirect("/user/login");
   const ownerId = String(req.user._id);
   try {
-    const ownerFilter = { $or: [{ owner_id: ownerId }, { customer_id: ownerId }] };
-    const address = await Address.findOne({ _id: req.params.addressId, ...ownerFilter });
+    const ownerFilter = {
+      $or: [{ owner_id: ownerId }, { customer_id: ownerId }],
+    };
+    const address = await Address.findOne({
+      _id: req.params.addressId,
+      ...ownerFilter,
+    });
     if (!address) return res.redirect("/user/addresses");
     await Address.updateMany(ownerFilter, { $set: { isDefault: false } });
     address.isDefault = true;
@@ -101,7 +147,11 @@ module.exports.setDefaultAddress = async (req, res) => {
 
 module.exports.passwordPage = (req, res) => {
   if (!req.user) return res.redirect("/user/login");
-  res.render("client/pages/user/password", { pageTitle: "Đổi mật khẩu", user: req.user, accountSection: "password" });
+  res.render("client/pages/user/password", {
+    pageTitle: "Đổi mật khẩu",
+    user: req.user,
+    accountSection: "password",
+  });
 };
 
 module.exports.profilePost = async (req, res) => {
@@ -114,7 +164,10 @@ module.exports.profilePost = async (req, res) => {
       req.flash("error", "Vui lòng nhập đầy đủ họ và tên.");
       return res.redirect("/user/profile");
     }
-    await User.updateOne({ _id: req.user._id }, { $set: { firstName, lastName, phone } });
+    await User.updateOne(
+      { _id: req.user._id },
+      { $set: { firstName, lastName, phone } },
+    );
     req.flash("success", "Đã cập nhật thông tin hồ sơ.");
   } catch (error) {
     console.log("Lỗi cập nhật hồ sơ khách hàng:", error);
@@ -128,7 +181,10 @@ module.exports.changePassword = async (req, res) => {
   try {
     const { currentPassword, newPassword, confirmPassword } = req.body;
     const user = await User.findById(req.user._id);
-    if (!user || !(await bcrypt.compare(String(currentPassword || ""), user.password))) {
+    if (
+      !user ||
+      !(await bcrypt.compare(String(currentPassword || ""), user.password))
+    ) {
       req.flash("error", "Mật khẩu hiện tại không chính xác.");
       return res.redirect("/user/profile/password");
     }
@@ -143,7 +199,10 @@ module.exports.changePassword = async (req, res) => {
     user.password = await bcrypt.hash(newPassword, 10);
     user.tokenUser = generateHelper.generateToken(20);
     await user.save();
-    res.cookie("tokenUser", user.tokenUser, { httpOnly: true, sameSite: "lax" });
+    res.cookie("tokenUser", user.tokenUser, {
+      httpOnly: true,
+      sameSite: "lax",
+    });
     req.flash("success", "Đã đổi mật khẩu thành công.");
   } catch (error) {
     console.log("Lỗi đổi mật khẩu khách hàng:", error);
@@ -159,7 +218,9 @@ module.exports.login = (req, res) => {
 
 module.exports.loginPost = async (req, res) => {
   try {
-    const email = String(req.body.email || "").trim().toLowerCase();
+    const email = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
     const password = String(req.body.password || "");
     const user = await User.findOne({ email, deleted: false });
     if (!user || !(await bcrypt.compare(password, user.password))) {
@@ -167,14 +228,19 @@ module.exports.loginPost = async (req, res) => {
       return res.redirect("/user/login");
     }
     if (user.status !== "active") {
-      req.flash("error", "Tài khoản chưa được xác thực. Vui lòng hoàn tất xác thực email.");
+      req.flash(
+        "error",
+        "Tài khoản chưa được xác thực. Vui lòng hoàn tất xác thực email.",
+      );
       return res.redirect("/user/login");
     }
     await linkOrdersToAccount(user);
     await establishCustomerSession(req, res, user);
     req.flash("success", "Đăng nhập thành công!");
     const returnTo = String(req.body.returnTo || "");
-    res.redirect(returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/");
+    res.redirect(
+      returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo : "/",
+    );
   } catch (error) {
     console.log("Lỗi đăng nhập khách hàng:", error);
     req.flash("error", "Không thể đăng nhập lúc này. Vui lòng thử lại.");
@@ -184,17 +250,33 @@ module.exports.loginPost = async (req, res) => {
 
 module.exports.forgotPassword = (req, res) => {
   if (req.user) return res.redirect("/");
-  return res.render("client/pages/auth/forgot-password", { pageTitle: "Quên mật khẩu" });
+  return res.render("client/pages/auth/forgot-password", {
+    pageTitle: "Quên mật khẩu",
+  });
 };
 
 module.exports.forgotPasswordPost = async (req, res) => {
-  const email = String(req.body.email || "").trim().toLowerCase();
-  res.cookie("passwordResetEmail", email, { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: 10 * 60 * 1000 });
+  const email = String(req.body.email || "")
+    .trim()
+    .toLowerCase();
+  res.cookie("passwordResetEmail", email, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: req.secure,
+    maxAge: 10 * 60 * 1000,
+  });
   try {
-    const user = await User.findOne({ email, deleted: false, status: "active" });
+    const user = await User.findOne({
+      email,
+      deleted: false,
+      status: "active",
+    });
     if (user) {
       const otp = generateHelper.generateNumber(6);
-      user.passwordResetOtp = crypto.createHash("sha256").update(String(otp)).digest("hex");
+      user.passwordResetOtp = crypto
+        .createHash("sha256")
+        .update(String(otp))
+        .digest("hex");
       user.passwordResetOtpExpires = new Date(Date.now() + 10 * 60 * 1000);
       user.passwordResetOtpResendAt = new Date();
       user.passwordResetSession = undefined;
@@ -210,7 +292,10 @@ module.exports.forgotPasswordPost = async (req, res) => {
         throw mailError;
       }
     }
-    req.flash("success", "Nếu email này đã đăng ký, mã OTP sẽ được gửi đến hộp thư của bạn.");
+    req.flash(
+      "success",
+      "Nếu email này đã đăng ký, mã OTP sẽ được gửi đến hộp thư của bạn.",
+    );
   } catch (error) {
     console.log("Lỗi gửi OTP đặt lại mật khẩu:", error);
     req.flash("error", "Chưa thể gửi email lúc này. Vui lòng thử lại sau.");
@@ -227,40 +312,73 @@ function maskEmail(email) {
 module.exports.verifyPasswordOtp = async (req, res) => {
   const email = req.cookies.passwordResetEmail || "";
   if (!email) {
-    req.flash("error", "Phiên xác thực đã hết hạn. Vui lòng yêu cầu mã OTP mới.");
+    req.flash(
+      "error",
+      "Phiên xác thực đã hết hạn. Vui lòng yêu cầu mã OTP mới.",
+    );
     return res.redirect("/user/forgot-password");
   }
-  const user = await User.findOne({ email, deleted: false, status: "active" }).select("passwordResetOtpResendAt").lean();
-  const elapsed = user?.passwordResetOtpResendAt ? Date.now() - new Date(user.passwordResetOtpResendAt).getTime() : 60 * 1000;
+  const user = await User.findOne({ email, deleted: false, status: "active" })
+    .select("passwordResetOtpResendAt")
+    .lean();
+  const elapsed = user?.passwordResetOtpResendAt
+    ? Date.now() - new Date(user.passwordResetOtpResendAt).getTime()
+    : 60 * 1000;
   const resendIn = Math.max(0, Math.ceil((60 * 1000 - elapsed) / 1000));
-  return res.render("client/pages/auth/verify-password-otp", { pageTitle: "Xác thực OTP đặt lại mật khẩu", maskedEmail: maskEmail(email), resendIn });
+  return res.render("client/pages/auth/verify-password-otp", {
+    pageTitle: "Xác thực OTP đặt lại mật khẩu",
+    maskedEmail: maskEmail(email),
+    resendIn,
+  });
 };
 
 module.exports.resendPasswordOtp = async (req, res) => {
   const email = req.cookies.passwordResetEmail || "";
   if (!email) {
-    req.flash("error", "Phiên xác thực đã hết hạn. Vui lòng yêu cầu mã OTP mới.");
+    req.flash(
+      "error",
+      "Phiên xác thực đã hết hạn. Vui lòng yêu cầu mã OTP mới.",
+    );
     return res.redirect("/user/forgot-password");
   }
   try {
     const now = Date.now();
-    const user = await User.findOne({ email, deleted: false, status: "active" });
+    const user = await User.findOne({
+      email,
+      deleted: false,
+      status: "active",
+    });
     if (user) {
-      const elapsed = user.passwordResetOtpResendAt ? now - new Date(user.passwordResetOtpResendAt).getTime() : 60 * 1000;
+      const elapsed = user.passwordResetOtpResendAt
+        ? now - new Date(user.passwordResetOtpResendAt).getTime()
+        : 60 * 1000;
       if (elapsed < 60 * 1000) {
-        req.flash("error", `Vui lòng đợi ${Math.ceil((60 * 1000 - elapsed) / 1000)} giây trước khi gửi lại mã.`);
+        req.flash(
+          "error",
+          `Vui lòng đợi ${Math.ceil((60 * 1000 - elapsed) / 1000)} giây trước khi gửi lại mã.`,
+        );
         return res.redirect("/user/forgot-password/verify");
       }
       const otp = generateHelper.generateNumber(6);
-      user.passwordResetOtp = crypto.createHash("sha256").update(String(otp)).digest("hex");
+      user.passwordResetOtp = crypto
+        .createHash("sha256")
+        .update(String(otp))
+        .digest("hex");
       user.passwordResetOtpExpires = new Date(now + 10 * 60 * 1000);
       user.passwordResetOtpResendAt = new Date(now);
       user.passwordResetSession = undefined;
       user.passwordResetSessionExpires = undefined;
       await user.save();
-      await sendMail(email, "Mã OTP đặt lại mật khẩu GymStore", `<p>Mã OTP đặt lại mật khẩu GymStore của bạn là: <b style="font-size: 22px;">${otp}</b></p><p>Mã có hiệu lực trong 10 phút.</p>`);
+      await sendMail(
+        email,
+        "Mã OTP đặt lại mật khẩu GymStore",
+        `<p>Mã OTP đặt lại mật khẩu GymStore của bạn là: <b style="font-size: 22px;">${otp}</b></p><p>Mã có hiệu lực trong 10 phút.</p>`,
+      );
     }
-    req.flash("success", "Nếu email này đã đăng ký, mã OTP mới sẽ được gửi đến hộp thư của bạn.");
+    req.flash(
+      "success",
+      "Nếu email này đã đăng ký, mã OTP mới sẽ được gửi đến hộp thư của bạn.",
+    );
   } catch (error) {
     console.log("Lỗi gửi lại OTP đặt lại mật khẩu:", error);
     req.flash("error", "Chưa thể gửi lại mã lúc này. Vui lòng thử lại sau.");
@@ -269,25 +387,53 @@ module.exports.resendPasswordOtp = async (req, res) => {
 };
 
 module.exports.verifyPasswordOtpPost = async (req, res) => {
-  const email = String(req.cookies.passwordResetEmail || "").trim().toLowerCase();
+  const email = String(req.cookies.passwordResetEmail || "")
+    .trim()
+    .toLowerCase();
   if (!email) {
-    req.flash("error", "Phiên xác thực đã hết hạn. Vui lòng yêu cầu mã OTP mới.");
+    req.flash(
+      "error",
+      "Phiên xác thực đã hết hạn. Vui lòng yêu cầu mã OTP mới.",
+    );
     return res.redirect("/user/forgot-password");
   }
-  const otpHash = crypto.createHash("sha256").update(String(req.body.otp || "").trim()).digest("hex");
+  const otpHash = crypto
+    .createHash("sha256")
+    .update(String(req.body.otp || "").trim())
+    .digest("hex");
   const resetSession = crypto.randomBytes(32).toString("hex");
-  const resetSessionHash = crypto.createHash("sha256").update(resetSession).digest("hex");
+  const resetSessionHash = crypto
+    .createHash("sha256")
+    .update(resetSession)
+    .digest("hex");
   const user = await User.findOneAndUpdate(
-    { email, passwordResetOtp: otpHash, passwordResetOtpExpires: { $gt: new Date() }, deleted: false, status: "active" },
-    { $set: { passwordResetSession: resetSessionHash, passwordResetSessionExpires: new Date(Date.now() + 10 * 60 * 1000) }, $unset: { passwordResetOtp: "", passwordResetOtpExpires: "" } },
-    { new: true }
+    {
+      email,
+      passwordResetOtp: otpHash,
+      passwordResetOtpExpires: { $gt: new Date() },
+      deleted: false,
+      status: "active",
+    },
+    {
+      $set: {
+        passwordResetSession: resetSessionHash,
+        passwordResetSessionExpires: new Date(Date.now() + 10 * 60 * 1000),
+      },
+      $unset: { passwordResetOtp: "", passwordResetOtpExpires: "" },
+    },
+    { new: true },
   );
   if (!user) {
     req.flash("error", "Email hoặc mã OTP không hợp lệ, hoặc mã đã hết hạn.");
     return res.redirect("/user/forgot-password/verify");
   }
   res.clearCookie("passwordResetEmail");
-  res.cookie("passwordResetSession", resetSession, { httpOnly: true, sameSite: "lax", secure: req.secure, maxAge: 10 * 60 * 1000 });
+  res.cookie("passwordResetSession", resetSession, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: req.secure,
+    maxAge: 10 * 60 * 1000,
+  });
   return res.redirect("/user/reset-password");
 };
 
@@ -296,11 +442,16 @@ module.exports.resetPassword = async (req, res) => {
     req.flash("error", "Vui lòng xác thực mã OTP trước khi đổi mật khẩu.");
     return res.redirect("/user/forgot-password");
   }
-  return res.render("client/pages/auth/reset-password", { pageTitle: "Đặt lại mật khẩu" });
+  return res.render("client/pages/auth/reset-password", {
+    pageTitle: "Đặt lại mật khẩu",
+  });
 };
 
 module.exports.resetPasswordPost = async (req, res) => {
-  const resetSessionHash = crypto.createHash("sha256").update(String(req.cookies.passwordResetSession || "")).digest("hex");
+  const resetSessionHash = crypto
+    .createHash("sha256")
+    .update(String(req.cookies.passwordResetSession || ""))
+    .digest("hex");
   const newPassword = String(req.body.newPassword || "");
   if (newPassword.length < 8) {
     req.flash("error", "Mật khẩu mới cần có ít nhất 8 ký tự.");
@@ -313,12 +464,26 @@ module.exports.resetPasswordPost = async (req, res) => {
   try {
     const passwordHash = await bcrypt.hash(newPassword, 10);
     const result = await User.updateOne(
-      { passwordResetSession: resetSessionHash, passwordResetSessionExpires: { $gt: new Date() }, deleted: false, status: "active" },
-      { $set: { password: passwordHash, tokenUser: generateHelper.generateToken(20) }, $unset: { passwordResetSession: "", passwordResetSessionExpires: "" } }
+      {
+        passwordResetSession: resetSessionHash,
+        passwordResetSessionExpires: { $gt: new Date() },
+        deleted: false,
+        status: "active",
+      },
+      {
+        $set: {
+          password: passwordHash,
+          tokenUser: generateHelper.generateToken(20),
+        },
+        $unset: { passwordResetSession: "", passwordResetSessionExpires: "" },
+      },
     );
     if (result.modifiedCount !== 1) {
       res.clearCookie("passwordResetSession");
-      req.flash("error", "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng xác thực OTP lại.");
+      req.flash(
+        "error",
+        "Phiên đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng xác thực OTP lại.",
+      );
       return res.redirect("/user/forgot-password");
     }
     res.clearCookie("tokenUser");
@@ -345,27 +510,56 @@ async function establishCustomerSession(req, res, user) {
   let guestCart = guestCartId ? await Cart.findById(guestCartId) : null;
   let accountCart = await Cart.findOne({ user_id: String(user._id) });
 
+  //Tài khoản chưa có giỏ, nhưng khi làm guest đã thêm đồ vào giỏ, thì gán giỏ guest cho tài khoản.
   if (!accountCart && guestCart) {
     accountCart = guestCart;
     accountCart.user_id = String(user._id);
     accountCart.expiresAt = undefined;
     await accountCart.save();
-  } else if (accountCart && guestCart && String(accountCart._id) !== String(guestCart._id)) {
+  } else if ( //Cả tài khoản lẫn khách đều đang có giỏ riêng
+    accountCart &&
+    guestCart &&
+    String(accountCart._id) !== String(guestCart._id)
+  ) {
     for (const item of guestCart.products) {
-      const match = accountCart.products.find(existing => String(existing.product_id) === String(item.product_id) && (existing.size || "") === (item.size || "") && (existing.color || "") === (item.color || ""));
+      const match = accountCart.products.find(
+        (existing) =>
+          String(existing.product_id) === String(item.product_id) &&
+          (existing.size || "") === (item.size || "") &&
+          (existing.color || "") === (item.color || ""),
+      );
       if (match) match.quantity += item.quantity;
-      else accountCart.products.push({ product_id: item.product_id, quantity: item.quantity, size: item.size, color: item.color });
+      else
+        accountCart.products.push({
+          product_id: item.product_id,
+          quantity: item.quantity,
+          size: item.size,
+          color: item.color,
+        });
     }
     await accountCart.save();
     await guestCart.deleteOne();
   }
-  if (accountCart) res.cookie("cartId", String(accountCart._id), { maxAge: 24 * 60 * 60 * 1000, httpOnly: true, sameSite: "lax" });
-
-  const cookieFavorites = String(req.cookies.favoriteIds || "").split(",").filter(id => /^[a-f\d]{24}$/i.test(id));
-  const favorites = [...new Set([...(user.favoriteIds || []).map(String), ...cookieFavorites])];
+  if (accountCart)
+    res.cookie("cartId", String(accountCart._id), {
+      maxAge: 24 * 60 * 60 * 1000,
+      httpOnly: true,
+      sameSite: "lax",
+    });
+  // Gộp danh sách yêu thích từ cookie và tài khoản, lưu lại vào tài khoản và cookie.
+  const cookieFavorites = String(req.cookies.favoriteIds || "")
+    .split(",")
+    .filter((id) => /^[a-f\d]{24}$/i.test(id));
+  const favorites = [
+    ...new Set([...(user.favoriteIds || []).map(String), ...cookieFavorites]),
+  ];
   user.favoriteIds = favorites;
   await user.save();
-  res.cookie("favoriteIds", favorites.join(","), { maxAge: 30 * 24 * 60 * 60 * 1000, httpOnly: true, sameSite: "lax" });
+  res.cookie("favoriteIds", favorites.join(","), {
+    maxAge: 30 * 24 * 60 * 60 * 1000,
+    httpOnly: true,
+    sameSite: "lax",
+  });
   res.cookie("tokenUser", user.tokenUser, { httpOnly: true, sameSite: "lax" });
 }
 
@@ -375,9 +569,9 @@ async function linkOrdersToAccount(user) {
   await Order.updateMany(
     {
       "customer.email": new RegExp(`^${escapedEmail}$`, "i"),
-      $or: [{ customer_id: "" }, { customer_id: { $exists: false } }]
+      $or: [{ customer_id: "" }, { customer_id: { $exists: false } }],
     },
-    { $set: { customer_id: String(user._id) } }
+    { $set: { customer_id: String(user._id) } },
   );
 }
 
@@ -448,7 +642,11 @@ module.exports.resendOtp = async (req, res) => {
     }
 
     const now = Date.now();
-    const user = await User.findOne({ email, deleted: false, status: "inactive" });
+    const user = await User.findOne({
+      email,
+      deleted: false,
+      status: "inactive",
+    });
     if (!user) {
       res.clearCookie("emailRegister");
       req.flash("error", "Không tìm thấy tài khoản cần xác thực.");
@@ -456,8 +654,13 @@ module.exports.resendOtp = async (req, res) => {
     }
 
     const cooldownMs = 60 * 1000;
-    if (user.otpResendAt && now - new Date(user.otpResendAt).getTime() < cooldownMs) {
-      const seconds = Math.ceil((cooldownMs - (now - new Date(user.otpResendAt).getTime())) / 1000);
+    if (
+      user.otpResendAt &&
+      now - new Date(user.otpResendAt).getTime() < cooldownMs
+    ) {
+      const seconds = Math.ceil(
+        (cooldownMs - (now - new Date(user.otpResendAt).getTime())) / 1000,
+      );
       req.flash("error", `Vui lòng chờ ${seconds} giây trước khi gửi lại mã.`);
       return res.redirect("/user/otp-password");
     }
@@ -467,14 +670,20 @@ module.exports.resendOtp = async (req, res) => {
       {
         _id: user._id,
         status: "inactive",
-        $or: [{ otpResendAt: { $lte: now } }, { otpResendAt: { $exists: false } }],
+        $or: [
+          { otpResendAt: { $lte: now } },
+          { otpResendAt: { $exists: false } },
+        ],
       },
       { $set: { otp, otpExpires: now + 3 * 60 * 1000, otpResendAt: now } },
       { new: true },
     );
 
     if (!updatedUser) {
-      req.flash("error", "Mã vừa được gửi. Vui lòng kiểm tra email hoặc thử lại sau.");
+      req.flash(
+        "error",
+        "Mã vừa được gửi. Vui lòng kiểm tra email hoặc thử lại sau.",
+      );
       return res.redirect("/user/otp-password");
     }
 

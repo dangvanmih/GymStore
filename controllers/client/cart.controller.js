@@ -9,9 +9,10 @@ module.exports.index = async (req, res) => {
 
     // Lấy giỏ hàng và dùng .lean() để dễ gán thêm thuộc tính
     let cart = await Cart.findOne({
-      _id: cartId
+      _id: cartId,
     }).lean();
 
+    // Nếu không tìm thấy giỏ hàng, khởi tạo giỏ hàng trống để vòng lặp bên dưới không bị lỗi
     if (!cart) cart = { products: [] };
 
     let totalAll = 0;
@@ -22,7 +23,7 @@ module.exports.index = async (req, res) => {
         const product = await Product.findOne({
           _id: productId,
           deleted: false,
-          status: "active"
+          status: "active",
         }).lean();
 
         if (product) {
@@ -33,31 +34,44 @@ module.exports.index = async (req, res) => {
           let selectedVariant = null;
 
           // 2. Nếu sản phẩm có phân loại, tìm đúng giá của size và màu người dùng đã chọn trong giỏ hàng
-          if (productHasVariants(processedProduct) && processedProduct.variants && processedProduct.variants.length > 0) {
-            selectedVariant = processedProduct.variants.find(v =>
-              (v.size || "") === (item.size || "") &&
-              (v.color || "") === (item.color || "")
+          if (
+            productHasVariants(processedProduct) &&
+            processedProduct.variants &&
+            processedProduct.variants.length > 0
+          ) {
+            selectedVariant = processedProduct.variants.find(
+              (v) =>
+                (v.size || "") === (item.size || "") &&
+                (v.color || "") === (item.color || ""),
             );
             if (selectedVariant) {
               const discount = Number(processedProduct.discountPercentage) || 0;
-              const basePrice = Number(selectedVariant.price) || Number(processedProduct.price) || 0;
-              itemPrice = Number(selectedVariant.priceNew) || (discount > 0
-                ? Math.round((basePrice * (100 - discount) / 100) / 10000) * 10000
-                : basePrice);
+              const basePrice =
+                Number(selectedVariant.price) ||
+                Number(processedProduct.price) ||
+                0;
+              itemPrice =
+                Number(selectedVariant.priceNew) ||
+                (discount > 0
+                  ? Math.round((basePrice * (100 - discount)) / 100 / 10000) *
+                    10000
+                  : basePrice);
               itemPriceOld = basePrice;
             }
           }
 
           // 3. Gán thông tin vào item để bên Pug hiển thị
           item.productInfo = processedProduct;
-          item.stock = selectedVariant ? Number(selectedVariant.stock) || 0 : Number(product.stock) || 0;
+          item.stock = selectedVariant
+            ? Number(selectedVariant.stock) || 0
+            : Number(product.stock) || 0;
           item.price = Number(itemPrice) || 0; // Đảm bảo luôn là số
-          item.priceOld = Number(itemPriceOld) > item.price ? Number(itemPriceOld) : 0;
+          item.priceOld =
+            Number(itemPriceOld) > item.price ? Number(itemPriceOld) : 0;
           item.totalPrice = item.price * (Number(item.quantity) || 1);
 
           totalAll += item.totalPrice;
-        }
-        else item.unavailable = true;
+        } else item.unavailable = true;
       }
     }
 
@@ -66,7 +80,7 @@ module.exports.index = async (req, res) => {
 
     res.render("client/pages/cart/index", {
       pageTitle: "Giỏ hàng của bạn",
-      cartDetail: cart
+      cartDetail: cart,
     });
   } catch (error) {
     console.log("Lỗi trang giỏ hàng:", error);
@@ -80,12 +94,17 @@ module.exports.addPost = async (req, res) => {
   const productId = req.params.productId;
   const quantity = Math.max(1, parseInt(req.body.quantity, 10) || 1);
 
+  // kiểm tra giỏ hàng tồn tại
   const cart = await Cart.findOne({
     _id: cartId,
-  })
+  });
   if (!cart) return res.redirect(req.get("Referer") || "/products");
-
-  const product = await Product.findOne({ _id: productId, deleted: false, status: "active" }).lean();
+  // kiểm tra sản phẩm tồn tại và đang bán
+  const product = await Product.findOne({
+    _id: productId,
+    deleted: false,
+    status: "active",
+  }).lean();
   if (!product) {
     req.flash("error", "Sản phẩm không tồn tại hoặc đã ngừng bán!");
     return res.redirect(req.get("Referer") || "/products");
@@ -96,18 +115,27 @@ module.exports.addPost = async (req, res) => {
   let variant = null;
 
   //Kiểm tra sản phẩm có biến thể không
-  if (productHasVariants(product) && Array.isArray(product.variants) && product.variants.length) {
-    variant = product.variants.find(v => (v.size || "") === size && (v.color || "") === color);
+  if (
+    productHasVariants(product) &&
+    Array.isArray(product.variants) &&
+    product.variants.length
+  ) {
+    variant = product.variants.find(
+      (v) => (v.size || "") === size && (v.color || "") === color,
+    );
     if (!variant) {
       req.flash("error", "Vui lòng chọn phân loại sản phẩm hợp lệ!");
       return res.redirect(req.get("Referer") || "/products");
     }
   }
   //Kiểm tra sản phẩm đã có trong giỏ hàng chưa
-  const matchSelection = item => String(item.product_id) === String(productId) &&
-    (item.size || "") === (size || "") && (item.color || "") === (color || "");
+  const matchSelection = (item) =>
+    String(item.product_id) === String(productId) &&
+    (item.size || "") === (size || "") &&
+    (item.color || "") === (color || "");
   const existingIndex = cart.products.findIndex(matchSelection);
-  const existProductInCart = existingIndex >= 0 ? cart.products[existingIndex] : null;
+  const existProductInCart =
+    existingIndex >= 0 ? cart.products[existingIndex] : null;
 
   //Kiểm tra tồn kho và tính số lượng mới
   const availableStock = Number(variant ? variant.stock : product.stock) || 0;
@@ -115,32 +143,46 @@ module.exports.addPost = async (req, res) => {
     req.flash("error", "Phân loại sản phẩm này hiện đã hết hàng!");
     return res.redirect(req.get("Referer") || "/products");
   }
-
+  // xử lý khi khách hàng bấm mua ngay
   if (req.body.buyNow === "1") {
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
     const checkoutCart = await Cart.create({
       expiresAt,
-      products: [{ product_id: productId, quantity: Math.min(availableStock, quantity), size, color }]
+      products: [
+        {
+          product_id: productId,
+          quantity: Math.min(availableStock, quantity),
+          size,
+          color,
+        },
+      ],
     });
-    res.cookie("buyNowCartId", String(checkoutCart._id), { httpOnly: true, sameSite: "lax", maxAge: 30 * 60 * 1000 });
+    res.cookie("buyNowCartId", String(checkoutCart._id), {
+      httpOnly: true,
+      sameSite: "lax",
+      maxAge: 30 * 60 * 1000,
+    });
     return res.redirect("/checkout");
   }
 
-  const newQuantity = Math.min(availableStock, quantity + (existProductInCart?.quantity || 0));
+  const newQuantity = Math.min(
+    availableStock,
+    quantity + (existProductInCart?.quantity || 0),
+  );
 
-  //Nếu sản phẩm đã có trong giỏ hàng thì cập nhật  
+  //Nếu sản phẩm đã có trong giỏ hàng thì cập nhật
   if (existProductInCart) {
     await Cart.updateOne(
       {
-        _id: cartId
+        _id: cartId,
       },
       {
         $set: {
           [`products.${existingIndex}.quantity`]: newQuantity,
           [`products.${existingIndex}.size`]: size,
-          [`products.${existingIndex}.color`]: color
-        }
-      }
+          [`products.${existingIndex}.color`]: color,
+        },
+      },
     );
   }
   //Nếu chưa có trong giỏ thì thêm phần tử mới
@@ -149,23 +191,22 @@ module.exports.addPost = async (req, res) => {
       product_id: productId,
       quantity: newQuantity,
       size,
-      color
-    }
+      color,
+    };
 
     await Cart.updateOne(
       {
-        _id: cartId
+        _id: cartId,
       },
       {
-        $push: { products: objectCart }
-      }
+        $push: { products: objectCart },
+      },
     );
   }
 
   req.flash("success", "Thêm sản phẩm vào giỏ hàng thành công!");
   res.redirect(req.get("Referer") || "/cart");
-}
-
+};
 
 // POST /cart/update
 // Cập nhật số lượng sản phẩm trong giỏ hàng
@@ -180,7 +221,7 @@ module.exports.updatePost = async (req, res) => {
     if (!cart) {
       return res.status(404).json({
         success: false,
-        message: "Không tìm thấy giỏ hàng."
+        message: "Không tìm thấy giỏ hàng.",
       });
     }
 
@@ -195,13 +236,13 @@ module.exports.updatePost = async (req, res) => {
     const product = await Product.findOne({
       _id: productId,
       deleted: false,
-      status: "active"
+      status: "active",
     }).lean();
 
     if (!product) {
       return res.status(404).json({
         success: false,
-        message: "Sản phẩm không còn khả dụng."
+        message: "Sản phẩm không còn khả dụng.",
       });
     }
 
@@ -209,17 +250,15 @@ module.exports.updatePost = async (req, res) => {
     const hasVariants = productHasVariants(product);
 
     // 5. Tìm sản phẩm tương ứng trong giỏ hàng
-    let productIndex = -1;
+    let productIndex = -1; // quy định -1 là không tìm thấy
 
     for (let i = 0; i < cart.products.length; i++) {
       const cartItem = cart.products[i];
 
-      const isSameProduct =
-        String(cartItem.product_id) === productId;
+      const isSameProduct = String(cartItem.product_id) === productId;
 
       const isSameVariant =
-        (cartItem.size || "") === size &&
-        (cartItem.color || "") === color;
+        (cartItem.size || "") === size && (cartItem.color || "") === color;
 
       if (isSameProduct && (!hasVariants || isSameVariant)) {
         productIndex = i;
@@ -238,7 +277,7 @@ module.exports.updatePost = async (req, res) => {
     if (productIndex === -1) {
       return res.status(404).json({
         success: false,
-        message: "Không tìm thấy sản phẩm trong giỏ."
+        message: "Không tìm thấy sản phẩm trong giỏ.",
       });
     }
 
@@ -247,10 +286,7 @@ module.exports.updatePost = async (req, res) => {
 
     if (hasVariants) {
       variant = (product.variants || []).find((item) => {
-        return (
-          (item.size || "") === size &&
-          (item.color || "") === color
-        );
+        return (item.size || "") === size && (item.color || "") === color;
       });
     }
 
@@ -266,15 +302,12 @@ module.exports.updatePost = async (req, res) => {
     if (stock < 1) {
       return res.status(400).json({
         success: false,
-        message: "Sản phẩm đã hết hàng."
+        message: "Sản phẩm đã hết hàng.",
       });
     }
 
     // 8. Giới hạn số lượng theo tồn kho
-    const quantity = Math.max(
-      1,
-      Math.min(requestedQuantity, stock)
-    );
+    const quantity = Math.max(1, Math.min(requestedQuantity, stock));
 
     // 9. Cập nhật số lượng vào giỏ hàng
     cart.products[productIndex].quantity = quantity;
@@ -282,12 +315,9 @@ module.exports.updatePost = async (req, res) => {
     await cart.save();
 
     // 10. Tính đơn giá của sản phẩm vừa cập nhật
-    const basePrice = Number(
-      variant ? variant.price : product.price
-    ) || 0;
+    const basePrice = Number(variant ? variant.price : product.price) || 0;
 
-    const discountPercentage =
-      Number(product.discountPercentage) || 0;
+    const discountPercentage = Number(product.discountPercentage) || 0;
 
     let price = basePrice;
 
@@ -295,8 +325,7 @@ module.exports.updatePost = async (req, res) => {
     if (variant && Number(variant.priceNew) > 0) {
       price = Number(variant.priceNew);
     } else if (discountPercentage > 0) {
-      const discountedPrice =
-        basePrice * (100 - discountPercentage) / 100;
+      const discountedPrice = (basePrice * (100 - discountPercentage)) / 100;
 
       // Làm tròn giá về hàng chục nghìn
       price = Math.round(discountedPrice / 10000) * 10000;
@@ -313,7 +342,7 @@ module.exports.updatePost = async (req, res) => {
     const products = await Product.find({
       _id: { $in: productIds },
       deleted: false,
-      status: "active"
+      status: "active",
     }).lean();
 
     // 12. Tạo Map để tra cứu sản phẩm theo ID
@@ -328,17 +357,14 @@ module.exports.updatePost = async (req, res) => {
 
     for (const cartItem of cart.products) {
       // Tìm thông tin sản phẩm tương ứng
-      const currentProduct = productMap.get(
-        String(cartItem.product_id)
-      );
+      const currentProduct = productMap.get(String(cartItem.product_id));
 
       if (!currentProduct) {
         continue;
       }
 
       // Kiểm tra và lấy phân loại tương ứng
-      const currentHasVariants =
-        productHasVariants(currentProduct);
+      const currentHasVariants = productHasVariants(currentProduct);
 
       let currentVariant = null;
 
@@ -352,30 +378,23 @@ module.exports.updatePost = async (req, res) => {
       }
 
       // Lấy giá gốc
-      const currentBasePrice = Number(
-        currentVariant
-          ? currentVariant.price
-          : currentProduct.price
-      ) || 0;
+      const currentBasePrice =
+        Number(currentVariant ? currentVariant.price : currentProduct.price) ||
+        0;
 
       // Lấy phần trăm giảm giá
-      const currentDiscount =
-        Number(currentProduct.discountPercentage) || 0;
+      const currentDiscount = Number(currentProduct.discountPercentage) || 0;
 
       // Tính đơn giá sau giảm
       let currentUnitPrice = currentBasePrice;
 
-      if (
-        currentVariant &&
-        Number(currentVariant.priceNew) > 0
-      ) {
+      if (currentVariant && Number(currentVariant.priceNew) > 0) {
         currentUnitPrice = Number(currentVariant.priceNew);
       } else if (currentDiscount > 0) {
         const discountedPrice =
-          currentBasePrice * (100 - currentDiscount) / 100;
+          (currentBasePrice * (100 - currentDiscount)) / 100;
 
-        currentUnitPrice =
-          Math.round(discountedPrice / 10000) * 10000;
+        currentUnitPrice = Math.round(discountedPrice / 10000) * 10000;
       }
 
       // Cộng thành tiền của từng sản phẩm vào tổng tiền
@@ -385,12 +404,9 @@ module.exports.updatePost = async (req, res) => {
     }
 
     // 14. Tính tổng số lượng sản phẩm trong giỏ
-    const totalQuantity = cart.products.reduce(
-      (total, item) => {
-        return total + (Number(item.quantity) || 0);
-      },
-      0
-    );
+    const totalQuantity = cart.products.reduce((total, item) => {
+      return total + (Number(item.quantity) || 0);
+    }, 0);
 
     // 15. Trả kết quả về frontend
     return res.json({
@@ -399,19 +415,17 @@ module.exports.updatePost = async (req, res) => {
       stock,
       itemTotal,
       totalAll,
-      totalQuantity
+      totalQuantity,
     });
-
   } catch (error) {
     console.log("Lỗi cập nhật số lượng giỏ hàng:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Không thể cập nhật giỏ hàng."
+      message: "Không thể cập nhật giỏ hàng.",
     });
   }
 };
-
 
 // Hàm kiểm tra sản phẩm có sử dụng phân loại hay không
 function productHasVariants(product) {
@@ -421,12 +435,10 @@ function productHasVariants(product) {
     product?.hasVariants === 1;
 
   const hasVariantList =
-    Array.isArray(product?.variants) &&
-    product.variants.length > 0;
+    Array.isArray(product?.variants) && product.variants.length > 0;
 
   return enabled && hasVariantList;
 }
-
 
 //GET /cart/delete/:productId
 module.exports.delete = async (req, res) => {
@@ -434,12 +446,12 @@ module.exports.delete = async (req, res) => {
   const cartId = req.cookies.cartId;
   await Cart.updateOne(
     {
-      _id: cartId
+      _id: cartId,
     },
     {
-      "$pull": {products: {"product_id": productId}}
-    }
+      $pull: { products: { product_id: productId } },
+    },
   );
   req.flash("success", "Đã xóa sản phẩm khỏi giỏ hàng!");
   res.redirect(req.get("Referer") || "/cart");
-}
+};

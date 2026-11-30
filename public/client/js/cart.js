@@ -47,3 +47,4 @@
     input.addEventListener("change", () => updateRow(row, input, input.value));
   });
 });
+ 

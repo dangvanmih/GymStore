@@ -5,6 +5,7 @@ const Order = require("../../models/order.model");
 const Product = require("../../models/product.model");
 const vnpay = require("../../helpers/vnpay");
 
+// cấp cho khách chưa đăng nhập một mã định dnh duy nhất UUID
 const getGuestId = (req, res) => {
   let guestId = req.cookies.guestId || req.cookies.customerId;
   if (!/^[a-f\d-]{36}$/i.test(guestId || "")) {
@@ -20,6 +21,7 @@ const getGuestId = (req, res) => {
   return guestId;
 };
 
+//Tính đơn giá bán thực tế
 const getUnitPrice = (product, variant) => {
   const basePrice = Number(variant ? variant.price : product.price) || 0;
   const savedPrice = Number(variant ? variant.priceNew : 0) || 0;
@@ -30,6 +32,7 @@ const getUnitPrice = (product, variant) => {
     : basePrice;
 };
 
+// Giảm tồn kho cho các sản phẩm trong đơn, nếu có lỗi thì hoàn tác lại.
 const decrementOrderStock = async items => {
   const changed = [];
   try {
@@ -57,6 +60,7 @@ const decrementOrderStock = async items => {
   }
 };
 
+// Trả tồn kho cho các sản phẩm trong đơn, dùng khi rollback khi có lỗi.
 const incrementOrderStock = async items => {
   for (const item of items) {
     const isVariant = Boolean(item.size || item.color);
@@ -66,7 +70,7 @@ const incrementOrderStock = async items => {
     );
   }
 };
-
+// Lấy thông tin giỏ hàng từ database, tính lại giá và kiểm tra tồn kho.
 const getCartLines = async cartId => {
   if (!/^[a-f\d]{24}$/i.test(cartId || "")) return { cart: null, lines: [], subtotal: 0 };
   const cart = await Cart.findById(cartId).lean();
@@ -262,6 +266,7 @@ module.exports.placeOrder = async (req, res) => {
     }
 
     const fullAddress = [address.streetAddress, address.ward, address.district, address.province].join(", ");
+    // tạo mã đơn
     const orderNumber = `GS${Date.now()}${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
     const order = new Order({
       orderNumber,

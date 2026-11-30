@@ -1,0 +1,350 @@
+# Tài liệu ôn phản biện tốt nghiệp GymStore
+
+Tài liệu này giúp trình bày và bảo vệ đồ án qua hai vòng: phản biện với giảng viên và phản biện trước hội đồng. Trọng tâm là **luồng nghiệp vụ**: ai gửi yêu cầu, server xử lý ở đâu, dữ liệu được lưu ở đâu, kết quả trả về thế nào. Các đường dẫn file bên dưới tính từ thư mục gốc dự án.
+
+## Cách trả lời khi bị hỏi
+
+Khi gặp câu hỏi về một tính năng, có thể trả lời theo thứ tự: **người dùng làm gì → route nhận request → middleware kiểm tra/chuẩn bị gì → controller xử lý nghiệp vụ → model/MongoDB đọc ghi gì → response/cookie/giao diện thay đổi ra sao → trường hợp lỗi được xử lý thế nào**. Nêu file và hàm liên quan để hội đồng thấy câu trả lời dựa trên code.
+
+---
+
+## A. Tổng quan kiến trúc và luồng ứng dụng
+
+### 1. Đồ án giải quyết bài toán gì?
+
+**Trả lời:** GymStore là website thương mại điện tử bán đồ và phụ kiện tập gym. Người mua có thể duyệt/tìm sản phẩm, thêm vào giỏ, đặt hàng COD hoặc thanh toán VNPay, tra cứu đơn. Quản trị viên quản lý sản phẩm, danh mục, nhà cung cấp, tồn kho, đơn hàng, tài khoản và phân quyền.
+
+**Luồng tổng quát:** Trình duyệt gửi HTTP request → Express router chọn endpoint → middleware chuẩn bị user/cart/dữ liệu chung → controller xử lý nghiệp vụ → Mongoose truy vấn MongoDB → server render Pug hoặc trả redirect/JSON → trình duyệt hiển thị kết quả.
+
+**Vị trí:** `index.js`, `routers/client/`, `routers/admin/`, `controllers/client/`, `controllers/admin/`, `models/`, `views/`.
+
+### 2. MVC là gì và dự án áp dụng thế nào?
+
+**Trả lời:** MVC là cách chia ứng dụng thành Model, View, Controller. Model định nghĩa cấu trúc và thao tác dữ liệu; View dựng giao diện; Controller nhận yêu cầu và điều phối nghiệp vụ. Trong dự án, Mongoose model ở `models/`, giao diện Pug ở `views/`, xử lý ở `controllers/`. Router và middleware là các thành phần bổ trợ để định tuyến và xử lý trước controller.
+
+**Ví dụ:** `routers/client/cart.router.js` khai báo endpoint giỏ hàng; `controllers/client/cart.controller.js` xử lý thêm/cập nhật/xóa; `models/cart.model.js` định nghĩa document cart; `views/client/pages/cart/index.pug` hiển thị giỏ.
+
+### 3. Route, middleware, controller khác nhau thế nào?
+
+**Trả lời:** Route ánh xạ URL và HTTP method đến hàm xử lý. Middleware chạy giữa lúc nhận request và controller, có thể xác thực, gắn dữ liệu vào `req` hoặc chuyển lỗi. Controller thực hiện nghiệp vụ và quyết định response.
+
+**Ví dụ cụ thể:** `routers/client/index.router.js` đăng ký `currentUser`, `cartId`, `favoriteIds` cho luồng client. `currentUser` nhận diện user trước; `cartId` tìm/tạo cart sau khi biết user; controller cart xử lý thao tác cụ thể.
+
+### 4. Dự án dùng những công nghệ nào?
+
+**Trả lời:** Backend dùng Node.js và Express; MongoDB được truy cập bằng Mongoose; Pug dựng HTML; cookie-parser đọc cookie; express-session hỗ trợ session/flash message; bcrypt hash và so sánh mật khẩu. Thanh toán trực tuyến đang có luồng VNPay. Cấu hình kết nối nằm ở `configs/database.js`; điểm khởi động là `index.js`.
+
+**Lưu ý khi bảo vệ:** README có nhắc Momo và đánh giá sản phẩm, nhưng trong router/controller hiện tại chưa thấy luồng thanh toán Momo hoặc module review được triển khai. Nên mô tả đúng phần đang chạy trong mã nguồn.
+
+---
+
+## B. Tài khoản, đăng ký và đăng nhập
+
+### 5. Luồng đăng ký tài khoản diễn ra thế nào?
+
+**Trả lời:** Người dùng gửi thông tin đăng ký đến `POST /user/register`. Server chuẩn hóa email, kiểm tra email đã tồn tại chưa, hash mật khẩu bằng bcrypt, tạo tài khoản ở trạng thái chưa kích hoạt, sinh OTP và gửi email. Người dùng nhập OTP; server kiểm tra mã và thời hạn rồi kích hoạt tài khoản. Các xử lý nằm trong `controllers/client/user.controller.js`, route trong `routers/client/user.router.js`, cấu trúc user trong `models/user.model.js`.
+
+**Vì sao cần OTP?** OTP chứng minh người đăng ký có quyền truy cập email đó. Trạng thái chưa kích hoạt ngăn tài khoản dùng bình thường trước khi xác minh.
+
+**Nếu gửi lại OTP?** Server áp dụng thời gian chờ giữa các lần gửi để hạn chế gửi dồn; mã OTP có thời hạn nên mã cũ hết hạn sẽ không còn được chấp nhận.
+
+### 6. Tính năng đăng nhập được xử lý thế nào?
+
+**Trả lời mẫu:** “Khi khách gửi email và mật khẩu, server chuẩn hóa email rồi tìm user chưa bị xóa. Server dùng `bcrypt.compare` để so sánh mật khẩu nhập với hash trong database, đồng thời kiểm tra tài khoản đã active chưa. Nếu sai thì trả thông báo lỗi và không tạo đăng nhập. Nếu đúng, server liên kết các đơn guest phù hợp email vào tài khoản, hợp nhất cart và favorites, sau đó đặt cookie `tokenUser`. Ở request tiếp theo, middleware `currentUser` tra token đó trong collection users và gắn user vào `req.user`.”
+
+**Vị trí:** `loginPost`, `establishCustomerSession`, `linkOrdersToAccount` trong `controllers/client/user.controller.js`; `middlewares/client/user.middleware.js`.
+
+**Tại sao không lưu mật khẩu dạng rõ?** Nếu database bị lộ, mật khẩu dạng rõ sẽ bị đọc trực tiếp. Bcrypt lưu hash một chiều và có cơ chế làm chậm thử đoán mật khẩu; khi đăng nhập chỉ so sánh bằng `bcrypt.compare`.
+
+### 7. Cookie `tokenUser` có tác dụng gì?
+
+**Trả lời:** Cookie chứa token nhận diện phiên đăng nhập. Mỗi request, middleware lấy token từ cookie và tìm user có `tokenUser` tương ứng, còn active và chưa bị xóa. Cookie có `httpOnly`, nên JavaScript phía trình duyệt không đọc trực tiếp được; `sameSite: "lax"` giảm một số request cross-site. Cookie này không chứa mật khẩu hay hồ sơ đầy đủ.
+
+**Vị trí:** `middlewares/client/user.middleware.js`, `controllers/client/user.controller.js`.
+
+### 8. Đăng xuất có xóa tài khoản hay dữ liệu giỏ hàng không?
+
+**Trả lời:** Không. Đăng xuất xóa cookie `tokenUser`, `cartId` và cookie favorites ở trình duyệt. Controller không xóa document cart gắn `user_id` trong MongoDB. Khi đăng nhập lại, middleware có thể tìm cart đó theo user và đặt lại cookie `cartId`.
+
+**Vị trí:** hàm `logout` trong `controllers/client/user.controller.js`; `middlewares/client/cart.middleware.js`.
+
+### 9. Quên mật khẩu và đặt lại mật khẩu ra sao?
+
+**Trả lời:** Người dùng gửi email yêu cầu; server tạo OTP, lưu hash OTP và thời hạn vào user rồi gửi mã qua email. Khi OTP hợp lệ, server tạo reset session ngẫu nhiên; database lưu hash session, trình duyệt giữ token trong cookie có thời hạn. Khi đặt mật khẩu mới, server xác thực session, kiểm tra mật khẩu và xác nhận, hash mật khẩu mới bằng bcrypt, vô hiệu hóa token đăng nhập cũ và xóa cookie reset.
+
+**Lý do lưu hash OTP/session:** Nếu database bị đọc, kẻ khác không lấy được ngay mã/session nguyên bản để hoàn tất đặt lại mật khẩu.
+
+**Vị trí:** các hàm `forgotPasswordPost`, `verifyPasswordOtpPost`, `resetPasswordPost` trong `controllers/client/user.controller.js`.
+
+### 10. Đổi mật khẩu khác đặt lại mật khẩu thế nào?
+
+**Trả lời:** Đổi mật khẩu là thao tác của user đã đăng nhập, yêu cầu mật khẩu hiện tại đúng rồi mới lưu mật khẩu mới. Đặt lại mật khẩu dùng luồng OTP khi người dùng không thể đăng nhập. Cả hai trường hợp đều lưu hash, không lưu mật khẩu gốc.
+
+### 11. Hệ thống phân biệt guest với khách đăng nhập ra sao?
+
+**Trả lời:** Middleware `currentUser` xác định user từ cookie `tokenUser`. Nếu tìm thấy tài khoản hợp lệ thì request có `req.user`; nếu không thì coi là guest. Guest được nhận diện theo các cookie riêng như `cartId` và `guestId`, không phải tài khoản user.
+
+---
+
+## C. Giỏ hàng và cookie
+
+### 12. Guest thêm sản phẩm vào giỏ thì dữ liệu lưu ở đâu?
+
+**Trả lời mẫu:** “Cookie `cartId` chỉ lưu ID của document cart, không chứa danh sách sản phẩm. Cart và các dòng sản phẩm được lưu trong MongoDB collection `carts`. Middleware tạo cart nếu chưa có, gia hạn `expiresAt` cho guest và đặt cookie `cartId`. Khi thêm sản phẩm, controller tìm cart bằng ID đó, kiểm tra sản phẩm/biến thể/tồn kho rồi cập nhật dòng hàng trong database.”
+
+**Vị trí:** `middlewares/client/cart.middleware.js`, `controllers/client/cart.controller.js`, `models/cart.model.js`.
+
+### 13. Cookie `cartId` có chức năng gì?
+
+**Trả lời:** Giữ mã để server nhận ra cart đang dùng giữa các request. Với guest, middleware dùng ID này để truy vấn cart. Với người đã đăng nhập, cart tìm theo `user_id` mới là dữ liệu chuẩn; middleware đồng bộ `cartId` về ID cart của user. Cookie được đặt `httpOnly`, `sameSite: "lax"`; guest có thời hạn 24 giờ. Dữ liệu giỏ không được lưu nguyên trong cookie.
+
+**Tại sao không lưu cả giỏ trong cookie?** Giỏ có thể nhiều dòng và cần cập nhật an toàn. Lưu ở MongoDB giúp server kiểm soát dữ liệu, kiểm tra lại giá/tồn kho và duy trì giỏ giữa nhiều lần truy cập. Cookie chỉ làm khóa tham chiếu gọn.
+
+### 14. `guestId` dùng để làm gì? Có phải `cartId` không?
+
+**Trả lời:** `guestId` là mã định danh guest, được checkout dùng để gắn địa chỉ/đơn với khách chưa đăng nhập. `cartId` là ID của cart cụ thể. Hai cookie có mục đích khác nhau. `guestId` được tạo ở luồng checkout nếu chưa có; `cartId` được middleware cart sử dụng.
+
+### 15. Khi đăng nhập, cart guest và cart tài khoản được hợp nhất thế nào?
+
+**Trả lời:** Server đọc cart guest từ cookie `cartId`, đồng thời tìm cart tài khoản theo `user_id`.
+
+1. Nếu tài khoản chưa có cart nhưng guest có cart: gắn `user_id` vào cart guest, bỏ `expiresAt` để cart không bị TTL xóa.
+2. Nếu cả hai có cart: so khớp từng dòng theo `product_id + size + color`. Dòng trùng thì cộng `quantity`; dòng khác thì thêm vào cart tài khoản. Lưu cart tài khoản rồi xóa cart guest.
+3. Nếu tài khoản có cart nhưng guest không có: dùng cart tài khoản.
+4. Sau đó đặt cookie `cartId` trỏ tới cart tài khoản.
+
+**Vị trí:** `establishCustomerSession` trong `controllers/client/user.controller.js`.
+
+**Điểm cần trình bày chính xác:** Nếu cả tài khoản và guest chưa có cart ở thời điểm đăng nhập, hàm đăng nhập không tạo cart ngay. Middleware `cartId` ở request tiếp theo tạo cart gắn `user_id`.
+
+### 16. Vì sao cart guest có hạn còn cart user thì không?
+
+**Trả lời:** Guest chưa có tài khoản làm khóa lâu dài, nên cart được gắn `expiresAt` và MongoDB TTL tự dọn sau thời gian hết hạn (middleware gia hạn thêm 24 giờ theo lần truy cập). Cart user được gắn `user_id`; khi đăng nhập, `expiresAt` bị bỏ để giữ lại cho lần sau. Đây là lựa chọn nghiệp vụ nhằm giảm dữ liệu guest cũ và bảo toàn giỏ của khách hàng.
+
+### 17. Khi thêm sản phẩm, server kiểm tra những gì?
+
+**Trả lời:** Controller xác minh sản phẩm tồn tại, chưa bị xóa và đang hoạt động; kiểm tra biến thể size/màu hợp lệ; kiểm tra tồn kho và số lượng. Nếu dòng cùng sản phẩm, size và màu đã có thì tăng quantity; nếu chưa có thì thêm dòng mới. Số lượng không được vượt tồn kho. Việc kiểm tra ở server cần thiết vì dữ liệu gửi từ trình duyệt có thể bị sửa.
+
+### 18. “Mua ngay” khác “Thêm vào giỏ” thế nào?
+
+**Trả lời:** Thêm vào giỏ cập nhật cart mua sắm hiện tại. Mua ngay tạo cart tạm chỉ chứa mặt hàng được chọn, giữ ID bằng cookie `buyNowCartId` trong thời gian ngắn và checkout ưu tiên cart tạm đó. Vì vậy mua ngay không ghi đè giỏ hàng thường. Khi đặt hàng thành công, cart mua ngay bị xóa và cookie bị xóa.
+
+**Vị trí:** `controllers/client/cart.controller.js`, `controllers/client/checkout.controller.js`.
+
+### 19. Favorites guest và user được lưu thế nào?
+
+**Trả lời:** Guest giữ danh sách ID sản phẩm trong cookie `favoriteIds`; user lưu danh sách chuẩn trong `users.favoriteIds`. Khi đăng nhập, danh sách guest được hợp nhất với danh sách user và loại ID trùng. Middleware đưa danh sách hợp lệ vào `res.locals` để giao diện hiển thị số lượng/yêu thích.
+
+**Vị trí:** `middlewares/client/favorite.middleware.js`, `controllers/client/favorites.controller.js`, `establishCustomerSession`.
+
+---
+
+## D. Sản phẩm, tìm kiếm và giá
+
+### 20. Trang sản phẩm và trang chi tiết lấy dữ liệu ra sao?
+
+**Trả lời:** Controller truy vấn sản phẩm phù hợp điều kiện hoạt động/chưa xóa, có thể lấy danh mục, biến thể và sản phẩm liên quan rồi truyền dữ liệu cho Pug render. Router sản phẩm định nghĩa URL; nghiệp vụ nằm trong `controllers/client/products.controller.js`.
+
+### 21. Tìm kiếm và lọc hoạt động thế nào?
+
+**Trả lời:** Request gửi từ khóa hoặc điều kiện lọc qua query string. Controller xây dựng điều kiện MongoDB, truy vấn sản phẩm và trả trang kết quả. Live search gọi endpoint API để lấy gợi ý; tải thêm dùng phân trang/offset. Cần giải thích rõ dữ liệu lọc được kiểm tra và xây dựng ở server, không chỉ lọc giao diện.
+
+### 22. Giá bán được tính ở đâu? Có tin giá từ trình duyệt không?
+
+**Trả lời:** Server tính giá từ dữ liệu sản phẩm, biến thể và phần trăm giảm giá bằng helper giá. Khi xem giỏ/checkout, server đọc lại dữ liệu MongoDB và tính lại tổng; lúc tạo order lưu snapshot giá tại thời điểm đặt. Không nên dùng giá do trình duyệt gửi lên làm nguồn chuẩn vì người dùng có thể sửa request.
+
+**Vị trí:** `helpers/productPrice.js`, `controllers/client/cart.controller.js`, `controllers/client/checkout.controller.js`.
+
+---
+
+## E. Địa chỉ, checkout, đơn hàng và thanh toán
+
+### 23. Checkout phân biệt địa chỉ guest và user thế nào?
+
+**Trả lời:** User đăng nhập được nhận diện bằng `req.user._id`; guest được nhận diện bằng cookie `guestId`. Địa chỉ lưu trong MongoDB với `owner_id` gắn chủ sở hữu. Khi tải hoặc xóa địa chỉ, server phải giới hạn theo đúng owner hiện tại để guest/user không thao tác địa chỉ của người khác.
+
+**Vị trí:** `models/address.model.js`, `controllers/client/checkout.controller.js`, `controllers/client/user.controller.js`.
+
+### 24. Khi khách bấm đặt hàng, server làm những bước nào?
+
+**Trả lời:** Server chọn cart thường hoặc cart mua ngay; đọc lại sản phẩm và biến thể từ MongoDB; kiểm tra sản phẩm còn hoạt động, địa chỉ hợp lệ, phương thức thanh toán, giá và tồn kho; tính lại subtotal/discount/total ở server; tạo snapshot mặt hàng, giá và thông tin nhận hàng vào order. Với user, order gắn `customer_id`; guest gắn `guest_id`. Sau đó xử lý kho và thanh toán theo phương thức được chọn.
+
+**Tại sao lưu snapshot trong order?** Thông tin catalog có thể thay đổi sau này. Snapshot giữ lại tên, giá, biến thể, số lượng và tổng tiền như lúc khách đặt, phục vụ tra cứu và đối soát.
+
+### 25. Đặt COD xử lý thế nào?
+
+**Trả lời:** Server trừ kho có điều kiện để chỉ thành công nếu số lượng tồn đủ, sau đó tạo order trạng thái `placed`, thanh toán `unpaid`, phương thức `cod`. Nếu tạo order thất bại sau khi trừ kho, server hoàn lại số lượng đã trừ. Khi hoàn tất, cart thường được làm trống; cart mua ngay được xóa. Các bước chính trong `placeOrder` của `controllers/client/checkout.controller.js`.
+
+### 26. VNPay xử lý thế nào?
+
+**Trả lời:** Server tạo dữ liệu thanh toán từ order và cấu hình, tạo chữ ký HMAC-SHA512 rồi chuyển trình duyệt đến VNPay. Khi trình duyệt quay về Return URL, server xác minh chữ ký và đối chiếu thông tin giao dịch với order trước khi cập nhật trạng thái thanh toán. Không được chỉ dựa vào tham số do trình duyệt gửi nếu chữ ký không hợp lệ.
+
+**Giải thích HMAC:** HMAC tạo mã kiểm tra toàn vẹn từ dữ liệu và secret dùng chung. Nếu dữ liệu bị sửa hoặc chữ ký không khớp thì response không được tin cậy.
+
+**Vị trí:** `helpers/vnpay.js`, `controllers/client/checkout.controller.js`, `docs/vnpay-sandbox.md`.
+
+### 27. Trạng thái đơn và trạng thái thanh toán có giống nhau không?
+
+**Trả lời:** Không. `status` mô tả tiến trình xử lý/giao hàng, ví dụ `placed`, `preparing`, `shipping`, `delivered`, `cancelled`; `paymentStatus` mô tả tiền, ví dụ `unpaid`, `pending`, `paid`, `failed`. Tách hai trường giúp một đơn đang giao vẫn có thể biểu diễn rõ trạng thái thanh toán.
+
+### 28. Khách guest tra cứu đơn như thế nào?
+
+**Trả lời:** Khách nhập thông tin tra cứu, server tìm đơn và cấp cookie `orderAccess` đã ký để cấp quyền truy cập đơn đó. Cookie có thời hạn, `httpOnly`, `sameSite: "lax"`. Khách đăng nhập xem đơn theo tài khoản; đăng nhập còn có bước liên kết đơn guest theo email trong code hiện tại.
+
+Có thể giải thích ngắn khi bảo vệ: “Sau khi mã đơn và số điện thoại nhận hàng khớp, hệ thống cấp cookie orderAccess đã ký, có hạn 30 ngày. Cookie giúp khách guest tiếp tục truy cập đúng đơn đó mà không phải tra cứu lại ở mỗi lần xem.”
+
+### 29. Hủy đơn có hoàn kho không?
+
+**Trả lời:** Khi đơn được hủy hợp lệ, hệ thống cập nhật trạng thái bằng điều kiện để tránh hủy sai trạng thái và khôi phục tồn kho từ các dòng trong order. Helper `helpers/cancel-order.js` gom logic khôi phục kho; controller phía client/admin gọi theo quyền và điều kiện tương ứng.
+
+### 30. Vì sao cần cập nhật kho có điều kiện?
+
+**Trả lời:** Nếu chỉ đọc tồn kho rồi trừ riêng, hai request đồng thời có thể cùng thấy hàng còn đủ và cùng bán vượt kho. Cập nhật có điều kiện (chỉ trừ khi tồn kho vẫn lớn hơn hoặc bằng lượng cần) giúp giảm nguy cơ oversell. Nếu cập nhật không thành công thì không được xem đơn là đặt thành công.
+
+---
+
+## F. Quản trị
+
+### 31. Khu vực admin được bảo vệ ra sao?
+
+**Trả lời:** Middleware admin kiểm tra cookie token và tài khoản hợp lệ. Middleware phân quyền đọc quyền của role để quyết định có cho phép thao tác hay không. Router admin gắn middleware bảo vệ trước khi vào controller. Việc đăng nhập chỉ xác định danh tính; phân quyền mới xác định tài khoản được làm hành động nào.
+
+**Vị trí:** `middlewares/admin/auth.middleware.js`, `middlewares/admin/permission.middleware.js`, `configs/permissions.js`, `routers/admin/`.
+
+### 32. Admin quản lý sản phẩm/danh mục/nhà cung cấp thế nào?
+
+**Trả lời:** Các controller admin thực hiện CRUD và các thao tác trạng thái. Thay vì xóa cứng trong một số trường hợp, sản phẩm có thể được đánh dấu `deleted` để ẩn khỏi giao diện nhưng vẫn giữ quan hệ và dữ liệu lịch sử. Danh mục có kiểm tra sản phẩm đang dùng trước khi xóa. File tương ứng trong `controllers/admin/` và model trong `models/`.
+
+### 33. Quản lý đơn hàng và dashboard lấy số liệu từ đâu?
+
+**Trả lời:** Admin xem danh sách/chi tiết order từ collection `orders`, chuyển trạng thái theo luồng cho phép. Dashboard và analytics tổng hợp dữ liệu đơn hàng bằng truy vấn/aggregation MongoDB. Doanh thu cần lọc theo trạng thái được xem là hoàn tất theo nghiệp vụ; không cộng đơn pending hoặc bị hủy như doanh thu thực nhận.
+
+---
+
+## G. Câu hỏi sửa code có thể gặp
+
+### 34. Nếu muốn đổi hạn cart guest từ 24 giờ sang 48 giờ, sửa ở đâu?
+
+**Trả lời:** Kiểm tra cả thời gian `expiresAt` được gán trong `middlewares/client/cart.middleware.js` và `maxAge` cookie `cartId`. Nếu chỉ đổi một chỗ, cookie có thể hết hạn khác thời gian MongoDB TTL. Cần giữ hai mốc nhất quán và kiểm tra phần cart được chuyển thành cart user thì bỏ `expiresAt`.
+
+### 35. Nếu dòng cart trùng phải xét thêm chất liệu thì sửa gì?
+
+**Trả lời:** Xác định chất liệu đã được lưu trong schema cart và được gửi/kiểm tra ở endpoint thêm hàng chưa. Nếu chưa thì cập nhật đồng bộ schema, validate request, logic tìm dòng trùng khi add, logic merge khi login, và phần hiển thị/checkout/order snapshot. Chỉ thêm điều kiện vào một hàm sẽ khiến các luồng tạo và gộp cart hiểu dòng hàng khác nhau.
+
+### 36. Nếu không cho đặt khi tồn kho vừa hết thì kiểm tra ở đâu?
+
+**Trả lời:** Cần kiểm tra lại ở server ngay khi place order, không chỉ lúc thêm vào cart. Sản phẩm có thể hết hàng giữa lúc thêm giỏ và checkout. Cập nhật kho nên có điều kiện atomic; nếu thất bại, trả thông báo và không tạo order thành công.
+
+### 37. Nếu khách sửa giá hoặc quantity trong DevTools thì sao?
+
+**Trả lời:** Không tin dữ liệu quan trọng từ client. Server lấy sản phẩm, giá và tồn kho từ database, validate quantity rồi tính lại tổng. Client chỉ gửi lựa chọn cần thiết như product ID, variant và số lượng; server quyết định giá cuối.
+
+---
+
+## H. JavaScript và khái niệm nền tảng
+
+### 38. `const`, `let`, `var` khác nhau thế nào?
+
+**Trả lời:**
+
+- `const`: không thể gán lại biến sau khi khai báo; phù hợp biến tham chiếu không đổi. Nếu giá trị là object/array, vẫn có thể sửa thuộc tính/phần tử của object đó.
+- `let`: cho phép gán lại, có phạm vi trong block `{}`.
+- `var`: cho phép gán lại và có phạm vi function, không có block scope như `let`/`const`; có thể gây nhầm do hoisting. Code hiện đại thường ưu tiên `const`, dùng `let` khi thật sự cần gán lại.
+
+**Ví dụ từ luồng cart:** `const guestCartId` không cần gán lại; `let accountCart` được gán lại sau khi nhận cart guest.
+
+### 39. `if/else` dùng để làm gì?
+
+**Trả lời:** Rẽ nhánh theo điều kiện. Ví dụ merge cart: nếu dòng trùng thì cộng số lượng, `else` thì thêm dòng mới. Cũng dùng để phân biệt user và guest, COD và VNPay, dữ liệu hợp lệ và lỗi.
+
+### 40. Những vòng lặp nào xuất hiện trong dự án?
+
+**Trả lời:**
+
+- `for...of`: duyệt từng phần tử theo thứ tự; dễ dùng với `await` bên trong. Ví dụ duyệt từng item cart guest để merge.
+- `forEach`: chạy callback cho mỗi phần tử; tiện thao tác đồng bộ nhưng không phù hợp nếu cần `await` tuần tự.
+- `map`: biến mỗi phần tử thành giá trị mới và trả về mảng mới; không nên dùng chỉ để tạo side effect.
+- `reduce`: gom mảng thành một giá trị, ví dụ cộng tổng quantity trong cart.
+- `find`: tìm phần tử đầu tiên thỏa điều kiện, ví dụ tìm dòng cart cùng product/size/color.
+
+### 41. Hàm bất đồng bộ `async/await` là gì?
+
+**Trả lời:** Truy vấn database và gửi email là công việc bất đồng bộ. Hàm `async` luôn trả Promise; `await` chờ Promise hoàn tất bên trong hàm async để code dễ đọc như xử lý tuần tự. Dùng `try/catch` để bắt lỗi, tránh request lỗi không được xử lý.
+
+### 42. Promise là gì?
+
+**Trả lời:** Promise đại diện cho kết quả sẽ có trong tương lai của một thao tác bất đồng bộ. Nó có thể pending, fulfilled hoặc rejected. `await` là cú pháp thuận tiện để chờ Promise; lỗi rejected có thể bắt bằng `try/catch`.
+
+### 43. `==` và `===` khác nhau thế nào?
+
+**Trả lời:** `==` có thể ép kiểu trước khi so sánh; `===` so sánh cả giá trị và kiểu. Nên ưu tiên `===` để tránh kết quả bất ngờ. ID Mongoose đôi khi cần chuyển về `String(...)` trước khi so sánh.
+
+### 44. `null` và `undefined` khác nhau ra sao?
+
+**Trả lời:** `undefined` thường là chưa có giá trị/thuộc tính chưa được gán. `null` thể hiện chủ động không có đối tượng/giá trị. Trong code, `cart = null` biểu thị chưa tìm thấy cart; `expiresAt = undefined` bỏ thời hạn khỏi cart user.
+
+### 45. Middleware `next()` và `next(error)` làm gì?
+
+**Trả lời:** `next()` chuyển request sang middleware/controller tiếp theo. `next(error)` chuyển lỗi sang error-handling middleware của Express. Nếu middleware không gọi `next()` và cũng không gửi response, request sẽ bị treo.
+
+### 46. HTTP GET và POST khác gì?
+
+**Trả lời:** GET thường dùng đọc dữ liệu và tham số thường nằm trong URL; POST gửi dữ liệu để tạo/thay đổi nghiệp vụ. Thao tác thay đổi dữ liệu nên dùng method phù hợp và cần bảo vệ chống gửi sai/giả mạo. Một số route hiện tại vẫn dùng GET cho thao tác xóa giỏ; nếu được hỏi có thể nêu đây là điểm có thể cải tiến sang POST/DELETE để đúng ngữ nghĩa HTTP hơn.
+
+### 47. CRUD là gì?
+
+**Trả lời:** Create, Read, Update, Delete: tạo, đọc, cập nhật, xóa. Ví dụ admin tạo sản phẩm, xem danh sách, sửa thông tin và xóa/ẩn sản phẩm. Một số nghiệp vụ dùng soft delete để giữ lịch sử thay vì xóa vật lý.
+
+### 48. Schema và Model trong Mongoose là gì?
+
+**Trả lời:** Schema mô tả trường dữ liệu, kiểu, mặc định, ràng buộc và index. Model được tạo từ schema để truy vấn/tạo/cập nhật document trong collection MongoDB. Ví dụ `cart.model.js` định nghĩa `user_id`, `expiresAt`, `products` và TTL index.
+
+### 49. Index và TTL index là gì?
+
+**Trả lời:** Index giúp database tìm dữ liệu nhanh hơn, đổi lại tốn bộ nhớ/dung lượng và làm ghi dữ liệu có thêm chi phí cập nhật index. TTL index tự xóa document sau thời điểm quy định; dự án dùng index trên `expiresAt` để dọn cart guest hết hạn. TTL cleanup không nhất thiết xảy ra chính xác đúng giây hết hạn.
+
+### 50. `lean()` trong Mongoose có tác dụng gì?
+
+**Trả lời:** `lean()` trả về object JavaScript thuần thay vì Mongoose document đầy đủ chức năng. Thường nhẹ và nhanh hơn khi chỉ đọc dữ liệu để render/đối chiếu, nhưng object không có các method như `.save()`.
+
+### 51. Soft delete khác hard delete thế nào?
+
+**Trả lời:** Soft delete đánh dấu bản ghi đã xóa (ví dụ `deleted: true`) nhưng vẫn giữ document; hard delete xóa document khỏi database. Soft delete hữu ích khi cần giữ lịch sử hoặc tránh làm hỏng quan hệ. Truy vấn hiển thị phải lọc bản ghi đã xóa.
+
+### 52. Validate ở frontend có đủ không?
+
+**Trả lời:** Không. Frontend giúp người dùng nhập đúng và có phản hồi nhanh; request vẫn có thể bị sửa hoặc gọi trực tiếp. Server phải validate lại dữ liệu, quyền sở hữu, trạng thái sản phẩm, giá và tồn kho trước khi ghi database.
+
+### 53. Authentication và authorization khác nhau thế nào?
+
+**Trả lời:** Authentication xác minh “bạn là ai” (ví dụ token user/admin). Authorization xác định “bạn được phép làm gì” (ví dụ role có quyền quản lý sản phẩm). Đăng nhập thành công không đồng nghĩa được quyền làm mọi thao tác admin.
+
+### 54. HTTP-only cookie có ý nghĩa gì?
+
+**Trả lời:** Trình duyệt không cho JavaScript đọc cookie đó trực tiếp, giúp giảm nguy cơ lấy token qua một số lỗ hổng XSS. Cookie vẫn được trình duyệt tự gửi theo request phù hợp; vì vậy cần cấu hình `sameSite`, HTTPS/`secure` trong môi trường production và cân nhắc bảo vệ CSRF cho thao tác thay đổi dữ liệu.
+
+---
+
+## I. Câu kết luận có thể dùng khi bảo vệ
+
+### 55. Điểm cần nhấn mạnh về nghiệp vụ của dự án là gì?
+
+**Trả lời mẫu:** “Em thiết kế luồng mua hàng để dữ liệu quan trọng được kiểm tra ở server. Guest vẫn mua được nhờ cart MongoDB được nhận diện bằng cookie; khi đăng nhập, cart guest được gắn hoặc gộp vào cart tài khoản. Khi checkout, server đọc lại giá, biến thể và tồn kho, tạo snapshot đơn hàng, rồi xử lý COD hoặc VNPay. Tài khoản, cart, địa chỉ và đơn hàng có quan hệ riêng để khách có thể quay lại tra cứu và tiếp tục mua sắm.”
+
+### 56. Nếu chưa nhớ chính xác một chi tiết code thì trả lời thế nào?
+
+**Trả lời:** Không đoán như thể chắc chắn. Nêu phần mình nắm được của luồng, chỉ ra controller/middleware/model cần mở để xác minh, rồi giải thích cách kiểm tra. Khi bảo vệ, câu trả lời đúng và có căn cứ tốt hơn khẳng định sai tên trường hoặc hành vi không có trong code.
+
+---
+
+## Danh sách file nên mở nhanh trước buổi phản biện
+
+- Khởi động và đăng ký router: `index.js`, `routers/client/index.router.js`, `routers/admin/index.router.js`.
+- Đăng nhập, đăng ký, OTP, cart merge, logout: `controllers/client/user.controller.js`.
+- Nhận diện user/cart/favorites: `middlewares/client/user.middleware.js`, `middlewares/client/cart.middleware.js`, `middlewares/client/favorite.middleware.js`.
+- Schema dữ liệu: `models/user.model.js`, `models/cart.model.js`, `models/order.model.js`, `models/address.model.js`, `models/product.model.js`.
+- Cart và checkout: `controllers/client/cart.controller.js`, `controllers/client/checkout.controller.js`.
+- VNPay: `helpers/vnpay.js`, `docs/vnpay-sandbox.md`.
+- Đơn hàng: `controllers/client/orders.controller.js`, `controllers/admin/order.controller.js`, `helpers/cancel-order.js`.
+- Quyền admin: `middlewares/admin/auth.middleware.js`, `middlewares/admin/permission.middleware.js`, `configs/permissions.js`.
+- Sản phẩm và giá: `controllers/client/products.controller.js`, `helpers/productPrice.js`.
