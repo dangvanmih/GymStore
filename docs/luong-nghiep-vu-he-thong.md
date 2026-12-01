@@ -302,3 +302,34 @@ Tài liệu này mô tả các chức năng theo từng phân hệ và luồng x
 - VNPay hiện cập nhật kết quả qua Return URL trình duyệt, chưa cấu hình IPN.
 - Một số router admin chỉ kiểm tra đăng nhập, chưa áp permission riêng cho tất cả thao tác sản phẩm, danh mục, nhà cung cấp, tài khoản và vai trò.
 - Session hiện dùng cấu hình mặc định ngoài `maxAge`; không khai báo session store bên ngoài.
+
+## Chức năng của từng cookie trong luồng nghiệp vụ
+
+Các cookie dưới đây chủ yếu giữ token, mã định danh hoặc thông tin tạm để server biết cần đọc dữ liệu nào và gắn thao tác với người dùng nào. Nội dung nghiệp vụ chính như giỏ hàng, địa chỉ và đơn hàng được lưu trong MongoDB, trừ danh sách yêu thích của khách chưa đăng nhập có thể được giữ trực tiếp trong cookie.
+
+### Đăng nhập và nhận diện
+
+- **`tokenUser`**: giữ token đăng nhập của khách hàng. Middleware đọc token này để xác thực và gắn thông tin customer vào request; khi đăng xuất, cookie bị xóa.
+- **`token`**: giữ token đăng nhập khu vực admin. Middleware admin dùng token để xác thực account và quyền truy cập; đăng xuất sẽ xóa cookie này.
+- **`guestId`**: UUID nhận diện khách chưa đăng nhập. Checkout dùng mã này để tìm/lưu địa chỉ nhận hàng và liên kết đơn hàng với đúng guest, nhờ đó guest có thể xem các đơn của mình.
+- **`customerId`**: tên cookie cũ tương thích dữ liệu guest trước đây. Một số luồng đọc dự phòng giá trị này nếu chưa có `guestId`; hệ thống hiện tạo và duy trì `guestId` mới.
+
+### Giỏ hàng và mua hàng
+
+- **`cartId`**: trỏ tới giỏ hàng thông thường trong collection `carts`. Middleware khởi tạo hoặc tìm cart, còn trang giỏ hàng và checkout dùng ID này để đọc/cập nhật các dòng hàng. Khi khách đăng nhập, cart guest có thể được hợp nhất vào cart của tài khoản.
+- **`buyNowCartId`**: trỏ tới cart tạm được tạo riêng khi khách bấm **Mua ngay**. Cart này chỉ có sản phẩm, phân loại và số lượng vừa chọn; checkout ưu tiên nó hơn `cartId`, nên không thay thế giỏ hàng thường. Cart tạm có hạn 30 phút; khi đặt COD thành công hoặc VNPay xác nhận thanh toán thành công, hệ thống xóa cart tạm và cookie.
+- **`favoriteIds`**: với guest, giữ danh sách ID sản phẩm yêu thích dưới dạng chuỗi phân tách bằng dấu phẩy. Với customer đã đăng nhập, `users.favoriteIds` là nguồn dữ liệu chuẩn; cookie có thể được dùng để chuyển danh sách guest sang tài khoản khi đăng nhập.
+
+### Đăng ký và khôi phục mật khẩu
+
+- **`emailRegister`**: giữ email đang thực hiện đăng ký để các bước nhập/xác nhận OTP biết cần tiếp tục cho tài khoản nào. Cookie được xóa sau khi xác minh hoàn tất.
+- **`passwordResetEmail`**: giữ email của yêu cầu đặt lại mật khẩu trong thời gian ngắn, để các bước xác minh OTP biết cần kiểm tra tài khoản nào.
+- **`passwordResetSession`**: giữ token phiên đặt lại mật khẩu sau khi OTP hợp lệ. Server đối chiếu token này với hash lưu trong `users`; khi hoàn tất hoặc phiên hết hiệu lực, cookie được xóa.
+
+### Truy cập đơn hàng
+
+- **`orderAccess`**: cookie được ký để ghi nhớ ID đơn hàng mà guest vừa tạo hoặc được cấp quyền xem. Nó cho phép truy cập đơn tương ứng mà không cần tài khoản; cookie chỉ trỏ tới đơn trong `orders`, không chứa chi tiết mặt hàng hay thông tin giao hàng.
+
+### Session giao diện
+
+- **Cookie session của `express-session`**: mang session ID để server truy xuất session, hiện chủ yếu phục vụ flash message sau redirect. Nó không lưu cart hoặc dữ liệu đơn hàng.

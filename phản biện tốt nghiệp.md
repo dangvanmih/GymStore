@@ -155,6 +155,17 @@ Khi gặp câu hỏi về một tính năng, có thể trả lời theo thứ t�
 
 **Vị trí:** `helpers/productPrice.js`, `controllers/client/cart.controller.js`, `controllers/client/checkout.controller.js`.
 
+**Luồng hiển thị giá và tính tiền:**
+
+1. Ở danh sách/chi tiết sản phẩm, `helpers/productPrice.js` chuẩn hóa giá gốc và giá sau giảm. Nếu giảm theo phần trăm, giá mới được làm tròn đến bội số 10.000 đồng gần nhất. Với sản phẩm có biến thể, trang sản phẩm có thể hiển thị mức giá thấp nhất trong các biến thể.
+2. Trong giỏ hàng và checkout, server lấy lại sản phẩm/biến thể từ MongoDB để xác định đơn giá hiện tại; thành tiền từng dòng được tính bằng `đơn giá × số lượng`.
+3. Khi checkout, `subtotal` là tổng giá gốc (`originalPrice × quantity`); `discountTotal` là tổng phần chênh lệch giữa giá gốc và giá bán; phí vận chuyển hiện là 0. Số tiền phải trả được tính bằng `subtotal - discountTotal + shippingFee`.
+4. Khi tạo đơn, các giá và thành tiền được lưu thành snapshot trong `order.products`, cùng `subtotal`, `discountTotal`, `shippingFee` và `total`. Trang hoàn tất đơn và trang quản trị đọc các giá trị snapshot này để hiển thị, nên giá lịch sử không đổi khi giá sản phẩm được cập nhật sau đó.
+
+**Lưu ý khi đối chiếu giao diện:** `views/client/pages/checkout/index.pug` hiện đang dùng `subtotal` cho dòng “Tổng cộng”. Nếu đơn có giảm giá, số cần hiển thị ở dòng này phải là `subtotal - discountTotal + shippingFee`; giá trị `total` lưu trong order đã được tính theo công thức đó ở `placeOrder`.
+
+**Ví dụ:** Sản phẩm có giá gốc 200.000₫, giá bán sau giảm 180.000₫, số lượng 2 và miễn phí vận chuyển: `subtotal = 400.000₫`, `discountTotal = 40.000₫`, `total = 360.000₫`. Mỗi dòng sản phẩm hiển thị thành tiền 360.000₫.
+
 ---
 
 ## E. Địa chỉ, checkout, đơn hàng và thanh toán
@@ -245,11 +256,13 @@ Có thể giải thích ngắn khi bảo vệ: “Sau khi mã đơn và số đi
 
 ### 38. `const`, `let`, `var` khác nhau thế nào?
 
-**Trả lời:**
+**Trả lời:** `const`, `let` và `var` là các từ khóa trong JavaScript dùng để **khai báo biến**. Biến là tên đại diện cho một giá trị mà chương trình sử dụng. Ba từ khóa khác nhau ở việc có được gán lại giá trị hay không và phạm vi biến có hiệu lực:
 
-- `const`: không thể gán lại biến sau khi khai báo; phù hợp biến tham chiếu không đổi. Nếu giá trị là object/array, vẫn có thể sửa thuộc tính/phần tử của object đó.
-- `let`: cho phép gán lại, có phạm vi trong block `{}`.
-- `var`: cho phép gán lại và có phạm vi function, không có block scope như `let`/`const`; có thể gây nhầm do hoisting. Code hiện đại thường ưu tiên `const`, dùng `let` khi thật sự cần gán lại.
+- `const`: phải khởi tạo khi khai báo và không thể gán lại biến. Với object/array, `const` chỉ cố định tham chiếu; thuộc tính hoặc phần tử bên trong vẫn có thể thay đổi.
+- `let`: có thể gán lại và có phạm vi trong block `{}`. Dùng khi giá trị biến cần thay đổi trong quá trình xử lý.
+- `var`: có phạm vi function (hoặc global nếu khai báo ngoài function), không có block scope; cho phép khai báo lại trong cùng phạm vi và có hành vi hoisting khiến việc dùng trước dòng khai báo dễ gây nhầm.
+
+Trong code hiện đại nên ưu tiên `const` khi không cần gán lại, rồi dùng `let` khi cần thay đổi giá trị. Hạn chế `var` để phạm vi biến rõ ràng hơn.
 
 **Ví dụ từ luồng cart:** `const guestCartId` không cần gán lại; `let accountCart` được gán lại sau khi nhận cart guest.
 
