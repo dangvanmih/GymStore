@@ -1,4 +1,5 @@
 const Order = require("../../models/order.model");
+const Product = require("../../models/product.model");
 const systemConfig = require("../../configs/system");
 const mongoose = require("mongoose");
 const { restoreOrderStock } = require("../../helpers/cancel-order");
@@ -83,7 +84,39 @@ module.exports.detail = async (req, res) => {
     req.flash("error", "Không tìm thấy đơn hàng.");
     return res.redirect(`${systemConfig.prefixAdmin}/orders`);
   }
+
+  // Đơn cũ có thể chưa lưu giá gốc/% giảm; dùng thông tin catalog làm phương án dự phòng.
+  const productIds = [...new Set((order.products || [])
+    .map(item => String(item.product_id || ""))
+    .filter(id => /^[a-f\d]{24}$/i.test(id)))];
+  const catalogProducts = productIds.length
+    ? await Product.find({ _id: { $in: productIds } }).select("price priceNew discountPercentage variants").lean()
+    : [];
+  const catalogById = new Map(catalogProducts.map(product => [String(product._id), product]));
+  order.products = (order.products || []).map(item => {
+    const catalogProduct = catalogById.get(String(item.product_id));
+    const variant = catalogProduct?.variants?.find(candidate =>
+      (candidate.size || "") === (item.size || "") && (candidate.color || "") === (item.color || ""));
+    const catalogOriginalPrice = Number(variant?.price || catalogProduct?.price) || 0;
+    const hasPriceSnapshot = Number(item.originalPrice) > 0;
+    const originalPrice = hasPriceSnapshot
+      ? Number(item.originalPrice)
+      : catalogOriginalPrice || Number(item.price) || 0;
+    const catalogSalePrice = Number(variant?.priceNew || catalogProduct?.priceNew) || 0;
+    const catalogDiscount = Number(catalogProduct?.discountPercentage) || 0;
+    const displayPrice = hasPriceSnapshot
+      ? Number(item.price)
+      : (catalogSalePrice || (catalogDiscount > 0
+        ? Math.round((originalPrice * (100 - catalogDiscount) / 100) / 10000) * 10000
+        : Number(item.price)));
+    const discountPercentage = Number(item.discountPercentage) || (originalPrice > displayPrice
+      ? Math.round((1 - displayPrice / originalPrice) * 100)
+      : catalogDiscount);
+    return { ...item, originalPrice, displayPrice, discountPercentage };
+  });
+
   res.render("admin/pages/order/detail", {
+    cache: false,
     pageTitle: `Đơn hàng ${order.orderNumber}`,
     order,
     statusLabels,

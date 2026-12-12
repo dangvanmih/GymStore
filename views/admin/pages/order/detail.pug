@@ -40,6 +40,9 @@ block main
                   th Thành tiền
               tbody
                 each item in order.products
+                  - const originalPrice = Number(item.originalPrice) || Number(item.price) || 0
+                  - const displayPrice = Number(item.displayPrice) || Number(item.price) || 0
+                  - const discountPercent = Number(item.discountPercentage) || 0
                   tr
                     td
                       .d-flex.align-items-center.gap-2
@@ -47,13 +50,23 @@ block main
                           img.rounded(src=item.thumbnail alt=item.title style="width: 48px; height: 56px; object-fit: cover")
                         span= item.title
                     td #{item.color} #{item.size}
-                    td= item.price.toLocaleString('vi-VN') + '₫'
+                    td
+                      if discountPercent > 0
+                        .small.text-muted(style="text-decoration: line-through")= originalPrice.toLocaleString('vi-VN') + '₫'
+                        .fw-semibold.text-danger= displayPrice.toLocaleString('vi-VN') + '₫'
+                        span.badge.badge-success.mt-1 Giảm #{discountPercent}%
+                      else
+                        .fw-semibold= item.price.toLocaleString('vi-VN') + '₫'
                     td= item.quantity
                     td= item.total.toLocaleString('vi-VN') + '₫'
           .card-body
             .d-flex.justify-content-between
               span Tạm tính
               span= order.subtotal.toLocaleString('vi-VN') + '₫'
+            if order.discountTotal > 0
+              .d-flex.justify-content-between.mt-2.text-success
+                span Ưu đãi sản phẩm
+                span= '-' + order.discountTotal.toLocaleString('vi-VN') + '₫'
             .d-flex.justify-content-between.mt-2
               span Vận chuyển
               span= order.shippingFee.toLocaleString('vi-VN') + '₫'

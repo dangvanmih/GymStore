@@ -121,7 +121,8 @@ const getCartLines = async cartId => {
 
   const subtotal = lines.reduce((sum, line) => sum + line.originalPrice * line.quantity, 0);
   const discountTotal = lines.reduce((sum, line) => sum + Math.max(0, line.originalPrice - line.price) * line.quantity, 0);
-  return { cart, lines, subtotal, discountTotal, invalidCount };
+  const total = subtotal - discountTotal;
+  return { cart, lines, subtotal, discountTotal, total, invalidCount };
 };
 
 // GET /checkout: tải giỏ hàng, tính lại giá từ database và hiển thị các địa chỉ đã lưu.
@@ -129,7 +130,7 @@ module.exports.index = async (req, res) => {
   try {
     const guestId = getGuestId(req, res);
     const checkoutCartId = req.cookies.buyNowCartId || req.cookies.cartId;
-    const { lines, subtotal, discountTotal, invalidCount } = await getCartLines(checkoutCartId);
+    const { lines, subtotal, discountTotal, total, invalidCount } = await getCartLines(checkoutCartId);
     if (!lines.length || invalidCount) {
       req.flash("error", invalidCount ? "Có sản phẩm trong giỏ không còn khả dụng. Vui lòng kiểm tra lại giỏ hàng." : "Giỏ hàng đang trống.");
       return res.redirect("/cart");
@@ -143,6 +144,7 @@ module.exports.index = async (req, res) => {
       lines,
       subtotal,
       discountTotal,
+      total,
       addresses,
       vnpayEnabled: vnpay.isConfigured(),
       defaultAddressId: String((addresses.find(address => address.isDefault) || addresses[0] || {})._id || "")
