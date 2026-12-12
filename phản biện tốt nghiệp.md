@@ -204,6 +204,12 @@ Khi gặp câu hỏi về một tính năng, có thể trả lời theo thứ t�
 
 Có thể giải thích ngắn khi bảo vệ: “Sau khi mã đơn và số điện thoại nhận hàng khớp, hệ thống cấp cookie orderAccess đã ký, có hạn 30 ngày. Cookie giúp khách guest tiếp tục truy cập đúng đơn đó mà không phải tra cứu lại ở mỗi lần xem.”
 
+**Luồng mua lại:** Tại danh sách đơn hàng, khách bấm **Mua lại**; trình duyệt gửi `POST /orders/:orderId/reorder`. Hàm `reorder` trong `controllers/client/orders.controller.js` kiểm tra mã đơn rồi xác minh quyền truy cập bằng một trong ba cách: đơn gắn với tài khoản đang đăng nhập, đơn gắn với `guestId` hiện tại, hoặc đơn đã được tra cứu và xác nhận bằng cookie ký `orderAccess`. Nếu không có quyền, server báo lỗi và quay về danh sách.
+
+Sau khi xác minh, server lấy **sản phẩm đầu tiên** trong đơn và kiểm tra sản phẩm chưa bị xóa (`deleted: false`) và vẫn đang mở bán (`status: "active"`). Nếu sản phẩm không còn bán, khách nhận thông báo lỗi tại trang chi tiết đơn. Nếu còn bán, server chuyển hướng sang trang chi tiết sản phẩm, kèm màu sắc và kích cỡ của dòng hàng đầu tiên nếu có. Khách kiểm tra lựa chọn rồi tự thêm sản phẩm vào giỏ. Luồng này không tự đưa toàn bộ đơn cũ vào giỏ và không tạo đơn mới ngay; giá và tồn kho được kiểm tra lại trong luồng thêm giỏ/checkout.
+
+**Vị trí:** nút mua lại ở `views/client/pages/orders/index.pug`; route `POST /:orderId/reorder` ở `routers/client/orders.router.js`; xác minh quyền và chuyển hướng trong hàm `reorder` ở `controllers/client/orders.controller.js`.
+
 ### 29. Hủy đơn có hoàn kho không?
 
 **Trả lời:** Khi đơn được hủy hợp lệ, hệ thống cập nhật trạng thái bằng điều kiện để tránh hủy sai trạng thái và khôi phục tồn kho từ các dòng trong order. Helper `helpers/cancel-order.js` gom logic khôi phục kho; controller phía client/admin gọi theo quyền và điều kiện tương ứng.
@@ -361,3 +367,33 @@ Trong code hiện đại nên ưu tiên `const` khi không cần gán lại, r�
 - Đơn hàng: `controllers/client/orders.controller.js`, `controllers/admin/order.controller.js`, `helpers/cancel-order.js`.
 - Quyền admin: `middlewares/admin/auth.middleware.js`, `middlewares/admin/permission.middleware.js`, `configs/permissions.js`.
 - Sản phẩm và giá: `controllers/client/products.controller.js`, `helpers/productPrice.js`.
+
+## J. Dashboard và báo cáo trong trang quản trị
+
+### 57. Dashboard lấy và hiển thị dữ liệu như thế nào?
+
+**Trả lời mẫu:** “Quản trị viên đăng nhập và mở `/admin/dashboard`. Router admin gắn middleware `requireAuth`, sau đó `dashboard.controller.js` lấy khoảng mặc định là 7 ngày gần nhất theo múi giờ Việt Nam, truy vấn collection `orders` bằng aggregation trên `createdAt` và render trang Pug. Trang tổng quan hiển thị doanh thu, tổng số đơn, số đơn đã giao và số đơn đã hủy. Doanh thu chỉ cộng `total` của đơn có trạng thái `delivered`; tổng số đơn vẫn đếm mọi trạng thái trong khoảng ngày.”
+
+Biểu đồ được tải riêng sau khi trang mở. `public/admin/js/dashboard.js` gửi khoảng ngày đã chọn tới `GET /admin/dashboard/chart-data`. Controller kiểm tra định dạng ngày và ngày bắt đầu không sau ngày kết thúc, truy vấn dữ liệu, rồi trả JSON gồm nhãn thời gian, số đơn, doanh thu và các chỉ số tổng hợp. Khoảng dưới 31 ngày được gom theo ngày; khoảng dài hơn được gom theo tháng. JavaScript cập nhật biểu đồ và các thẻ chỉ số mà không tải lại toàn trang. Nếu đầu vào sai hoặc truy vấn lỗi, giao diện hiển thị thông báo.
+
+**Vị trí:** `routers/admin/index.router.js`, `routers/admin/dashboard.router.js`, `controllers/admin/dashboard.controller.js`, `views/admin/pages/dashboard/index.pug`, `public/admin/js/dashboard.js`, `models/order.model.js`.
+
+### 58. Báo cáo doanh thu khác dashboard như thế nào và số liệu được tính ra sao?
+
+**Trả lời mẫu:** “Màn hình `/admin/analytics` phục vụ xem báo cáo chi tiết theo khoảng ngày. Request phải qua `requireAuth` và `requirePermission("orders_view")`. Khi mở trang, controller lấy mặc định 7 ngày gần nhất và tính số liệu ban đầu để render Pug. Phần trình duyệt gọi `GET /admin/analytics/data` với ngày bắt đầu và kết thúc; server xác thực khoảng ngày rồi tổng hợp các đơn `delivered` trong khoảng đó.”
+
+Báo cáo có ba chỉ số: **doanh thu** là tổng `total` của đơn đã giao; **giá vốn** là tổng `costPrice × quantity` trên các sản phẩm trong đơn; **lợi nhuận gộp** là doanh thu trừ giá vốn. Giá vốn được tính từ `costPrice` đã lưu trong từng dòng sản phẩm của đơn hàng. Biểu đồ trình bày ba chuỗi này theo ngày nếu khoảng dưới 31 ngày, nếu dài hơn thì theo tháng. Các mốc không có đơn vẫn xuất hiện với giá trị 0. Khi người dùng đổi khoảng ngày, JavaScript tải JSON mới và cập nhật biểu đồ cùng các thẻ số liệu.
+
+Nút **Xuất Excel** gọi `GET /admin/analytics/export` với cùng khoảng ngày. Server kiểm tra ngày, dùng lại phép tổng hợp báo cáo và tạo file `.xlsx` có trang tổng hợp cùng trang chi tiết theo ngày hoặc theo tháng, rồi trả file để trình duyệt tải xuống. Nếu khoảng ngày không hợp lệ hoặc tạo file thất bại, giao diện nhận thông báo lỗi.
+
+**Vị trí:** `routers/admin/index.router.js`, `routers/admin/analytics.router.js`, `controllers/admin/analytics.controller.js`, `views/admin/pages/analytics/index.pug`, `public/admin/js/analytics.js`, `models/order.model.js`.
+
+### 59. Những điểm cần trình bày chính xác về số liệu dashboard và báo cáo là gì?
+
+- Khoảng thời gian mặc định của cả hai màn hình là 7 ngày gần nhất, tính theo ngày Việt Nam; ngày kết thúc được tính trọn ngày.
+- Dashboard đếm tổng đơn ở mọi trạng thái, nhưng doanh thu chỉ ghi nhận đơn `delivered`. Số “hoàn thành” chính là số đơn đã giao.
+- Báo cáo doanh thu chỉ lấy đơn `delivered`; lợi nhuận đang là **lợi nhuận gộp** (doanh thu trừ giá vốn sản phẩm), không phải lợi nhuận ròng vì phép tính hiện tại không trừ các chi phí khác.
+- Dashboard được bảo vệ bằng đăng nhập admin. Router analytics còn yêu cầu quyền `orders_view`; cần có quyền này để xem báo cáo, tải dữ liệu và xuất Excel.
+- Biểu đồ được tải qua endpoint JSON sau khi trang đã render; các thẻ ban đầu được render từ server, rồi JavaScript đồng bộ lại theo khoảng ngày đang chọn.
+
+**Câu trả lời ngắn khi bảo vệ:** “Dashboard giúp theo dõi quy mô đơn và doanh thu đơn đã giao; báo cáo phân tích sâu doanh thu, giá vốn và lợi nhuận gộp của đơn đã giao. Cả hai đọc dữ liệu đơn hàng theo khoảng ngày, hỗ trợ xem theo ngày hoặc tháng; báo cáo còn cho phép xuất Excel và được giới hạn bởi quyền xem đơn hàng.”

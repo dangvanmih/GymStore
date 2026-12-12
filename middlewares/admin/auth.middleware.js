@@ -42,3 +42,23 @@ module.exports.requireAuth = async (req, res, next) => {
     next(error);
   }
 };
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// Nếu trong database nhóm Admin vốn đã có sẵn quyền "roles_permission" rồi, việc nhét thêm một lần nữa sẽ làm mảng bị lặp 2 lần chữ "roles_permission".
+
+// new Set(...): Cấu trúc Set trong JavaScript chỉ giữ lại các giá trị duy nhất (tự động loại bỏ phần tử trùng).
+
+// [... ]: Chuyển đối tượng Set quay trở lại thành một mảng JavaScript bình thường (Array) để gán đè vào role.permissions.

@@ -5,6 +5,7 @@ const getFavoriteIds = req => (req.user?.favoriteIds || String(req.cookies.favor
   .map(String)
   .filter(id => /^[a-f\d]{24}$/i.test(id));
 
+  // hiển thị danh sách sản phẩm yêu thích của người dùng
 module.exports.index = async (req, res) => {
   try {
     const favoriteIds = getFavoriteIds(req);
@@ -26,6 +27,7 @@ module.exports.index = async (req, res) => {
   }
 };
 
+// Thêm hoặc xóa sản phẩm khỏi danh sách yêu thích của người dùng
 module.exports.toggle = async (req, res) => {
   const productId = req.params.productId;
   const returnTo = req.get("Referer") || "/favorites";

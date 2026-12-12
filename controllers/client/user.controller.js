@@ -590,13 +590,13 @@ module.exports.registerPost = async (req, res) => {
     //  Kiểm tra mật khẩu và nhập lại mật khẩu có khớp nhau không
     if (password !== confirmPassword) {
       req.flash("error", "Mật khẩu nhập lại không chính xác!");
-      return res.redirect("Referer");
+      return res.redirect("/user/register");
     }
     // Kiểm tra email tồn tại...
     const existUser = await User.findOne({ email: email, deleted: false });
     if (existUser) {
       req.flash("error", "Email đã tồn tại!");
-      return res.redirect("Referer");
+      return res.redirect("/user/register");
     }
 
     // Tạo mã OTP gồm 6 chữ số
@@ -713,28 +713,44 @@ module.exports.otpPassword = async (req, res) => {
 // [POST] /user/otp-password
 module.exports.otpPasswordPost = async (req, res) => {
   try {
-    const { email, otp } = req.body;
+    const email = String(req.cookies.emailRegister || "").trim();
+    const otp = String(req.body.otp || "").trim();
+    if (!email || !/^\d{6}$/.test(otp)) {
+      req.flash("error", "Mã xác thực không hợp lệ hoặc đã hết hạn!");
+      return res.redirect("/user/otp-password");
+    }
 
     // Tìm user theo email, mã otp khớp và thời gian hết hạn phải lớn hơn hiện tại ($gt)
     const user = await User.findOne({
       email: email,
       otp: otp,
       otpExpires: { $gt: Date.now() },
+      status: "inactive",
+      deleted: false,
     });
 
     if (!user) {
       req.flash("error", "Mã xác thực không hợp lệ hoặc đã hết hạn!");
-      return res.redirect("Referer");
+      return res.redirect("/user/otp-password");
     }
 
-    // Kích hoạt tài khoản và xóa bỏ mã otp trong database
-    await User.updateOne(
-      { email: email },
+    // Chỉ kích hoạt nếu OTP vẫn còn hạn và tài khoản vẫn đang chờ xác thực.
+    const activation = await User.updateOne(
+      {
+        _id: user._id,
+        status: "inactive",
+        otp,
+        otpExpires: { $gt: Date.now() },
+      },
       {
         status: "active",
         $unset: { otp: "", otpExpires: "" },
       },
     );
+    if (!activation.modifiedCount) {
+      req.flash("error", "Mã xác thực không hợp lệ hoặc đã hết hạn!");
+      return res.redirect("/user/otp-password");
+    }
 
     // Xóa cookie email tạm thời
     res.clearCookie("emailRegister");
@@ -746,7 +762,7 @@ module.exports.otpPasswordPost = async (req, res) => {
     res.redirect("/");
   } catch (error) {
     console.log("Lỗi xác thực OTP:", error);
-    req.flash("error", "Đã có lỗi xảy ra!");
-    res.redirect("Referer");
+    req.flash("error", "Không thể xác thực OTP lúc này. Vui lòng thử lại.");
+    res.redirect("/user/otp-password");
   }
 };
