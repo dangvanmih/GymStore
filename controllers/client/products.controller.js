@@ -85,6 +85,7 @@ module.exports.detailProduct = async (req, res) => {
     res.render("client/pages/products/detail", {
       pageTitle: product.title,
       product: product,
+      selectedVariant: selectedVariant,
       selectedColor: selectedVariant?.color || "",
       selectedSize: selectedVariant?.size || "",
       relatedProducts: calculateProductsPrice(relatedProducts)

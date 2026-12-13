@@ -60,7 +60,7 @@ module.exports.cancel = async (req, res) => {
       return res.redirect(`/orders/${order._id}`);
     }
     await restoreOrderStock(order.products);
-    req.flash("success", "Đã hủy đơn hàng và hoàn lại tồn kho.");
+    req.flash("success", "Hủy đơn hàng thành công.");
     return res.redirect(`/orders/${order._id}`);
   } catch (error) {
     console.log("Lỗi hủy đơn hàng:", error);

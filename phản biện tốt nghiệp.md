@@ -176,6 +176,12 @@ Khi gặp câu hỏi về một tính năng, có thể trả lời theo thứ t�
 
 **Vị trí:** `models/address.model.js`, `controllers/client/checkout.controller.js`, `controllers/client/user.controller.js`.
 
+**Luồng địa chỉ mặc định:** Mỗi địa chỉ lưu trường `isDefault`; địa chỉ còn được gắn với chủ sở hữu qua `owner_id` (và có thể có `customer_id` để tương thích dữ liệu cũ). Khi khách thêm địa chỉ trong checkout, địa chỉ đầu tiên tự thành mặc định; nếu khách đánh dấu **Đặt làm địa chỉ mặc định**, server bỏ cờ mặc định ở các địa chỉ khác cùng chủ sở hữu rồi lưu địa chỉ mới là mặc định. Khách đăng nhập cũng có thể vào sổ địa chỉ, chọn **Đặt làm mặc định** hoặc đánh dấu khi thêm/sửa địa chỉ. Route đặt mặc định chỉ tìm địa chỉ thuộc tài khoản hiện tại, bỏ `isDefault` ở các địa chỉ cùng tài khoản, rồi bật cờ cho địa chỉ được chọn.
+
+Khi mở checkout, server truy vấn địa chỉ theo owner và sắp xếp địa chỉ mặc định lên trước. Giao diện chọn sẵn địa chỉ có `isDefault`; nếu chưa có địa chỉ nào được đánh dấu thì chọn địa chỉ đầu tiên trong danh sách. Khách vẫn có thể chọn địa chỉ khác cho đơn hiện tại; việc chọn radio ở checkout không tự đổi địa chỉ mặc định đã lưu. Nếu xóa địa chỉ mặc định, hệ thống chọn một địa chỉ còn lại làm mặc định.
+
+**Vị trí:** `isDefault` trong `models/address.model.js`; thêm/xóa địa chỉ trong `controllers/client/checkout.controller.js`; sổ địa chỉ và cập nhật mặc định trong `controllers/client/user.controller.js`; giao diện `views/client/pages/user/addresses.pug` và `views/client/pages/checkout/index.pug`; các route trong `routers/client/user.router.js` và `routers/client/checkout.router.js`.
+
 ### 24. Khi khách bấm đặt hàng, server làm những bước nào?
 
 **Trả lời:** Server chọn cart thường hoặc cart mua ngay; đọc lại sản phẩm và biến thể từ MongoDB; kiểm tra sản phẩm còn hoạt động, địa chỉ hợp lệ, phương thức thanh toán, giá và tồn kho; tính lại subtotal/discount/total ở server; tạo snapshot mặt hàng, giá và thông tin nhận hàng vào order. Với user, order gắn `customer_id`; guest gắn `guest_id`. Sau đó xử lý kho và thanh toán theo phương thức được chọn.

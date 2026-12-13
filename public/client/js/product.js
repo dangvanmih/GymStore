@@ -17,6 +17,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const priceOldEl = document.getElementById("product-price-old");
   const inputSize = document.getElementById("input-selected-size");
   const inputColor = document.getElementById("input-selected-color");
+  const stockCountEl = document.getElementById("product-stock-count");
+  const quantityInput = document.querySelector(".input-qty");
 
   let selectedColor = document.querySelector(".color-item.active")?.getAttribute("data-color") || "";
   let selectedSize = document.querySelector(".size-item.active")?.getAttribute("data-size") || "";
@@ -49,6 +51,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
       if (inputSize) inputSize.value = matchedVariant.size || "";
       if (inputColor) inputColor.value = matchedVariant.color || "";
+      if (stockCountEl) stockCountEl.textContent = Number(matchedVariant.stock) || 0;
+      if (quantityInput) {
+        const stock = Number(matchedVariant.stock) || 0;
+        quantityInput.max = String(stock || 99);
+        if (Number(quantityInput.value) > stock && stock > 0) quantityInput.value = String(stock);
+      }
     }
   }
 

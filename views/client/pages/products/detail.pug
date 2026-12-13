@@ -76,6 +76,11 @@ block main
                         class=(size === selectedSize ? "active btn-dark text-white" : "")
                       )= size
 
+            .product-stock-info.mb-3(aria-live="polite")
+              span.fw-semibold Kho: 
+              span#product-stock-count.ml-2= selectedVariant ? (selectedVariant.stock || 0) : (product.stock || 0)
+              span.ml-1  sản phẩm còn lại
+
             //- Số lượng & Nút
             form(
               action=`/cart/add/${product._id}`
@@ -97,7 +102,7 @@ block main
                       name="quantity"
                       value="1"
                       min="1"
-                      max=product.stock || 99
+                      max=(selectedVariant ? selectedVariant.stock : product.stock) || 99
                     )
                     button.btn-qty(type="button" action-qty="plus") +
 
