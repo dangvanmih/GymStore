@@ -16,7 +16,7 @@
 .env.test.local
 .env.production.local
 .env
-
+.md
 nmp-debug.log*
 yarn-debug.log*
 yarn-error.log*
