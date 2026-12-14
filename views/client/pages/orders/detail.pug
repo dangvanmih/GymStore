@@ -7,8 +7,8 @@ append style
   link(rel="stylesheet" href="/client/css/orders.css")
 
 block main
-  +alert-success(5000)
-  +alert-error(5000)
+  +alert-success(3000)
+  +alert-error(3000)
   .container.py-4
     +breadcrumb(pageTitle, [{ title: "Trang chủ", link: "/" }, { title: "Đơn hàng của tôi", link: "/orders" }, { title: order.orderNumber }])
     .order-confirmation-card.order-detail-card

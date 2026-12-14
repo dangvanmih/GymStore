@@ -4,8 +4,8 @@ append style
   link(rel="stylesheet" href="/admin/css/account-create.css")
 block main
   if(role.permissions.includes("accounts-view_edit"))
-    +alert-error(5000)
-    +alert-success(5000)
+    +alert-error(3000)
+    +alert-success(3000)
     if(roles)
       .accounts-create-wrapper.container-fluid.py-4
         //- Tiêu đề trang & Nút quay lại

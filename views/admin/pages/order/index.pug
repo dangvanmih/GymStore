@@ -3,8 +3,8 @@ include ../../mixins/alert.pug
 include ../../mixins/breadcrumb.pug
 
 block main
-  +alert-success(4000)
-  +alert-error(5000)
+  +alert-success(3000)
+  +alert-error(3000)
   .container-fluid.p-0
     +breadcrumb("Quản lý đơn hàng", [
       { title: "Dashboard", link: `${prefixAdmin}/dashboard` },

@@ -4,8 +4,8 @@ include ../../mixins/breadcrumb.pug
 
 block main
   .container.py-4
-    +alert-success(4000)
-    +alert-error(6000)
+    +alert-success(3000)
+    +alert-error(3000)
     +breadcrumb(pageTitle, [{ title: "Trang chủ", link: "/" }, { title: "Giỏ hàng", link: "/cart" }, { title: pageTitle }])
     form#place-order-form(action="/checkout/place-order" method="POST")
     .row.g-4
