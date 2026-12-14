@@ -3,6 +3,7 @@ const Product = require("../../models/product.model");
 const systemConfig = require("../../configs/system");
 const mongoose = require("mongoose");
 const { restoreOrderStock } = require("../../helpers/cancel-order");
+const paginationHelper = require("../../helpers/pagination");
 
 const statusLabels = {
   placed: "Đặt hàng",
@@ -64,13 +65,24 @@ module.exports.index = async (req, res) => {
     const searchRegex = new RegExp(escapedKeyword, 'i');
     query.$or = [{ orderNumber: searchRegex }, { 'customer.phone': searchRegex }];
   }
-  const orders = await Order.find(query).sort({ createdAt: -1 }).lean();
+  const totalOrders = await Order.countDocuments(query);
+  const pagination = paginationHelper(
+    { currentPage: 1, limitItems: 10 },
+    totalOrders,
+    req,
+  );
+  const orders = await Order.find(query)
+    .sort({ createdAt: -1 })
+    .skip(pagination.skipItems)
+    .limit(pagination.limitItems)
+    .lean();
   res.render("admin/pages/order/index", {
     pageTitle: "Quản lý đơn hàng",
     orders,
     statusLabels,
     selectedStatus: status,
-    keyword
+    keyword,
+    pagination,
   });
 };
 

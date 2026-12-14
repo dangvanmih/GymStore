@@ -1,6 +1,7 @@
 extends ../../layouts/default.pug
 include ../../mixins/alert.pug
 include ../../mixins/breadcrumb.pug
+include ../../mixins/pagination.pug
 
 block main
   +alert-success(3000)
@@ -32,6 +33,7 @@ block main
           table.table.table-hover.align-middle.mb-0
             thead
               tr
+                th.text-center STT
                 th Mã đơn
                 th Khách hàng
                 th Ngày đặt
@@ -40,8 +42,9 @@ block main
                 th Thao tác
             tbody
               if orders.length
-                each order in orders
+                each order, index in orders
                   tr
+                    td.text-center.text-secondary #{pagination.limitItems * (pagination.currentPage - 1) + index + 1}
                     td.fw-semibold= order.orderNumber
                     td
                       div= order.customer.fullName
@@ -54,4 +57,5 @@ block main
                       a.btn.btn-sm.btn-outline-dark(href=`${prefixAdmin}/orders/${order._id}`) Chi tiết
               else
                 tr
-                  td.text-center.text-muted.py-5(colspan="6") Chưa có đơn hàng nào.
+                  td.text-center.text-muted.py-5(colspan="7") Chưa có đơn hàng nào.
+      +pagination(pagination)
