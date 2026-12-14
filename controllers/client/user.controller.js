@@ -188,8 +188,8 @@ module.exports.changePassword = async (req, res) => {
       req.flash("error", "Mật khẩu hiện tại không chính xác.");
       return res.redirect("/user/profile/password");
     }
-    if (String(newPassword || "").length < 8) {
-      req.flash("error", "Mật khẩu mới cần có ít nhất 8 ký tự.");
+    if (String(newPassword || "").length < 6) {
+      req.flash("error", "Mật khẩu mới cần có ít nhất 6 ký tự.");
       return res.redirect("/user/profile/password");
     }
     if (newPassword !== confirmPassword) {
@@ -228,30 +228,11 @@ module.exports.loginPost = async (req, res) => {
       return res.redirect("/user/login");
     }
     if (user.status !== "active") {
-      const otp = generateHelper.generateNumber(6);
-      const now = Date.now();
-      user.otp = otp;
-      user.otpExpires = now + 3 * 60 * 1000;
-      user.otpResendAt = now;
+      user.status = "active";
+      user.otp = undefined;
+      user.otpExpires = undefined;
+      user.otpResendAt = undefined;
       await user.save();
-
-      try {
-        await sendMail(
-          email,
-          "Mã xác thực đăng ký tài khoản GymStore",
-          `<p>Mã xác thực của bạn là: <b style="color: red; font-size: 20px;">${otp}</b></p><p>Mã này có hiệu lực trong vòng 3 phút.</p>`,
-        );
-      } catch (mailError) {
-        await User.updateOne(
-          { _id: user._id, status: user.status, otp },
-          { $unset: { otp: "", otpExpires: "" } },
-        );
-        throw mailError;
-      }
-
-      res.cookie("emailRegister", email, { httpOnly: true, sameSite: "lax" });
-      req.flash("success", "Tài khoản chưa xác thực. Mã OTP mới đã được gửi đến email của bạn.");
-      return res.redirect("/user/otp-password");
     }
     await linkOrdersToAccount(user);
     await establishCustomerSession(req, res, user);
@@ -472,8 +453,8 @@ module.exports.resetPasswordPost = async (req, res) => {
     .update(String(req.cookies.passwordResetSession || ""))
     .digest("hex");
   const newPassword = String(req.body.newPassword || "");
-  if (newPassword.length < 8) {
-    req.flash("error", "Mật khẩu mới cần có ít nhất 8 ký tự.");
+  if (newPassword.length < 6) {
+    req.flash("error", "Mật khẩu mới cần có ít nhất 6 ký tự.");
     return res.redirect("/user/reset-password");
   }
   if (newPassword !== String(req.body.confirmPassword || "")) {
@@ -634,9 +615,6 @@ module.exports.registerPost = async (req, res) => {
       }
     }
 
-    const otp = generateHelper.generateNumber(6);
-    const now = Date.now();
-    const otpExpires = now + 3 * 60 * 1000;
     const hashedPassword = await bcrypt.hash(password, 10);
 
     if (user) {
@@ -644,183 +622,29 @@ module.exports.registerPost = async (req, res) => {
       Object.assign(user, rest, {
         email,
         password: hashedPassword,
-        otp,
-        otpExpires,
-        otpResendAt: now,
-        status: "inactive",
+        status: "active",
       });
+      user.otp = undefined;
+      user.otpExpires = undefined;
+      user.otpResendAt = undefined;
       await user.save();
     } else {
       user = new User({
         ...rest,
         email,
         password: hashedPassword,
-        otp,
-        otpExpires,
-        otpResendAt: now,
-        status: "inactive",
+        status: "active",
       });
       await user.save();
     }
 
-    const subject = "Mã xác thực đăng ký tài khoản GymStore";
-    const html = `<p>Mã xác thực của bạn là: <b style="color: red; font-size: 20px;">${otp}</b></p>
-                  <p>Mã này có hiệu lực trong vòng 3 phút.</p>`;
-    try {
-      await sendMail(email, subject, html);
-    } catch (mailError) {
-      // Không để mã đã gửi thất bại được dùng để xác thực. User cũ vẫn có thể đăng ký lại.
-      await User.updateOne(
-        { _id: user._id, status: "inactive", otp },
-        { $unset: { otp: "", otpExpires: "" } },
-      );
-      throw mailError;
-    }
-
-    res.cookie("emailRegister", email, { httpOnly: true, sameSite: "lax" });
-    return res.redirect("/user/otp-password");
+    await linkOrdersToAccount(user);
+    await establishCustomerSession(req, res, user);
+    req.flash("success", "Đăng ký tài khoản thành công!");
+    return res.redirect("/");
   } catch (error) {
     console.log(error);
     req.flash("error", "Đăng ký không thành công. Vui lòng thử lại.");
     return res.redirect("/user/register");
-  }
-};
-
-// [POST] /user/otp-password/resend
-module.exports.resendOtp = async (req, res) => {
-  try {
-    const email = req.cookies.emailRegister;
-    if (!email) {
-      req.flash("error", "Phiên xác thực đã hết. Vui lòng đăng ký lại.");
-      return res.redirect("/user/register");
-    }
-
-    const now = Date.now();
-    const user = await User.findOne({
-      email,
-      deleted: false,
-      status: "inactive",
-    });
-    if (!user) {
-      res.clearCookie("emailRegister");
-      req.flash("error", "Không tìm thấy tài khoản cần xác thực.");
-      return res.redirect("/user/register");
-    }
-
-    const cooldownMs = 60 * 1000;
-    if (
-      user.otpResendAt &&
-      now - new Date(user.otpResendAt).getTime() < cooldownMs
-    ) {
-      const seconds = Math.ceil(
-        (cooldownMs - (now - new Date(user.otpResendAt).getTime())) / 1000,
-      );
-      req.flash("error", `Vui lòng chờ ${seconds} giây trước khi gửi lại mã.`);
-      return res.redirect("/user/otp-password");
-    }
-
-    const otp = generateHelper.generateNumber(6);
-    const updatedUser = await User.findOneAndUpdate(
-      {
-        _id: user._id,
-        status: "inactive",
-        $or: [
-          { otpResendAt: { $lte: now } },
-          { otpResendAt: { $exists: false } },
-        ],
-      },
-      { $set: { otp, otpExpires: now + 3 * 60 * 1000, otpResendAt: now } },
-      { new: true },
-    );
-
-    if (!updatedUser) {
-      req.flash(
-        "error",
-        "Mã vừa được gửi. Vui lòng kiểm tra email hoặc thử lại sau.",
-      );
-      return res.redirect("/user/otp-password");
-    }
-
-    const subject = "Mã xác thực đăng ký tài khoản GymStore";
-    const html = `<p>Mã xác thực của bạn là: <b style="color: red; font-size: 20px;">${otp}</b></p><p>Mã này có hiệu lực trong vòng 3 phút.</p>`;
-    await sendMail(email, subject, html);
-
-    req.flash("success", "Đã gửi mã OTP mới. Mã có hiệu lực trong 3 phút.");
-    return res.redirect("/user/otp-password");
-  } catch (error) {
-    console.log("Lỗi gửi lại OTP:", error);
-    req.flash("error", "Không thể gửi lại mã lúc này. Vui lòng thử lại.");
-    return res.redirect("/user/otp-password");
-  }
-};
-
-// [GET] /user/otp-password
-module.exports.otpPassword = async (req, res) => {
-  const email = req.cookies.emailRegister;
-
-  // OTP cookie is cleared after successful activation. If the browser lands
-  // back on this page (for example after a refresh), send it to the homepage.
-  if (!email) return res.redirect("/");
-
-  res.render("client/pages/auth/otp-password", {
-    pageTitle: "Nhập mã xác thực",
-    email: email,
-  });
-};
-
-// [POST] /user/otp-password
-module.exports.otpPasswordPost = async (req, res) => {
-  try {
-    const email = String(req.cookies.emailRegister || "").trim();
-    const otp = String(req.body.otp || "").trim();
-    if (!email || !/^\d{6}$/.test(otp)) {
-      req.flash("error", "Mã xác thực không hợp lệ hoặc đã hết hạn!");
-      return res.redirect("/user/otp-password");
-    }
-
-    // Tìm user theo email, mã otp khớp và thời gian hết hạn phải lớn hơn hiện tại ($gt)
-    const user = await User.findOne({
-      email: email,
-      otp: otp,
-      otpExpires: { $gt: Date.now() },
-      status: "inactive",
-      deleted: false,
-    });
-
-    if (!user) {
-      req.flash("error", "Mã xác thực không hợp lệ hoặc đã hết hạn!");
-      return res.redirect("/user/otp-password");
-    }
-
-    // Chỉ kích hoạt nếu OTP vẫn còn hạn và tài khoản vẫn đang chờ xác thực.
-    const activation = await User.updateOne(
-      {
-        _id: user._id,
-        status: "inactive",
-        otp,
-        otpExpires: { $gt: Date.now() },
-      },
-      {
-        status: "active",
-        $unset: { otp: "", otpExpires: "" },
-      },
-    );
-    if (!activation.modifiedCount) {
-      req.flash("error", "Mã xác thực không hợp lệ hoặc đã hết hạn!");
-      return res.redirect("/user/otp-password");
-    }
-
-    // Xóa cookie email tạm thời
-    res.clearCookie("emailRegister");
-
-    // Đăng nhập luôn cho người dùng bằng cách gán cookie token
-    await establishCustomerSession(req, res, user);
-
-    req.flash("success", "Xác thực tài khoản thành công!");
-    return res.redirect("/");
-  } catch (error) {
-    console.log("Lỗi xác thực OTP:", error);
-    req.flash("error", "Không thể xác thực OTP lúc này. Vui lòng thử lại.");
-    res.redirect("/user/otp-password");
   }
 };

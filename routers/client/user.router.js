@@ -24,7 +24,4 @@ router.get('/addresses/:addressId/edit', controller.editAddress);
 router.post('/addresses/:addressId/edit', controller.updateAddress);
 router.post('/addresses/:addressId/default', controller.setDefaultAddress);
 
-router.get('/otp-password', controller.otpPassword);
-router.post('/otp-password', controller.otpPasswordPost);
-router.post('/otp-password/resend', controller.resendOtp);
 module.exports = router;

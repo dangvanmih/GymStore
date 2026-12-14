@@ -14,7 +14,6 @@ const settingMiddleware = require('./middlewares/setting.middleware');
 const systemConfig = require('./configs/system.js');
 const routerClient = require('./routers/client/index.router')
 const routerAdmin = require('./routers/admin/index.router')
-database.connect();
 const app = express();
 const port = process.env.PORT;
 
@@ -45,6 +44,13 @@ routerClient(app);
 routerAdmin(app);
 
 //Start the server and listen on the defined port
-app.listen(port, () => {
-  console.log(`Server is successfully running on http://localhost:${port}`);
-});
+database.connect()
+  .then(() => {
+    app.listen(port, () => {
+      console.log(`Server is successfully running on http://localhost:${port}`);
+    });
+  })
+  .catch((error) => {
+    console.error("Unable to start server because MongoDB is unavailable:", error.message);
+    process.exitCode = 1;
+  });
