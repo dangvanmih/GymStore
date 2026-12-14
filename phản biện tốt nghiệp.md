@@ -403,3 +403,56 @@ Nút **Xuất Excel** gọi `GET /admin/analytics/export` với cùng khoảng n
 - Biểu đồ được tải qua endpoint JSON sau khi trang đã render; các thẻ ban đầu được render từ server, rồi JavaScript đồng bộ lại theo khoảng ngày đang chọn.
 
 **Câu trả lời ngắn khi bảo vệ:** “Dashboard giúp theo dõi quy mô đơn và doanh thu đơn đã giao; báo cáo phân tích sâu doanh thu, giá vốn và lợi nhuận gộp của đơn đã giao. Cả hai đọc dữ liệu đơn hàng theo khoảng ngày, hỗ trợ xem theo ngày hoặc tháng; báo cáo còn cho phép xuất Excel và được giới hạn bởi quyền xem đơn hàng.”
+
+Luồng thanh toán VNPay
+1. Khách chọn VNPay ở checkout
+Checkout chỉ bật lựa chọn VNPay khi server có đủ cấu hình VNPAY_TMN_CODE, VNPAY_HASH_SECRET và VNPAY_RETURN_URL. Khi gửi yêu cầu đặt hàng, server kiểm tra lại phương thức và cấu hình; thông tin từ giao diện không được xem là nguồn đáng tin duy nhất.
+2. Server tạo đơn và link thanh toán
+Trong placeOrder, server xác thực địa chỉ, đọc giỏ hàng từ MongoDB, lấy lại thông tin sản phẩm và tính giá. Sau đó tạo order với:
+- paymentMethod: "vnpay"
+- paymentStatus: "pending"
+- status: "payment_pending"
+- paymentTxnRef làm mã đối chiếu giao dịch
+Server tạo URL VNPay gồm số tiền, mã đơn, thời gian hết hạn sau 15 phút, địa chỉ IP và các tham số giao dịch. Số tiền được gửi theo đơn vị VNPay yêu cầu là VND nhân 100. Các tham số được sắp xếp và ký bằng HMAC-SHA512 với VNPAY_HASH_SECRET; order được lưu trước khi trình duyệt chuyển tới trang VNPay.
+3. VNPay trả kết quả về cửa hàng
+Sau khi khách thanh toán hoặc hủy, trình duyệt quay lại route /checkout/vnpay-return. Server:
+1. Xác minh chữ ký phản hồi bằng secret; chữ ký sai thì không xử lý kết quả.
+2. Tìm order theo paymentTxnRef.
+3. Kiểm tra giao dịch thuộc order của khách hiện tại.
+4. Đối chiếu mã merchant và số tiền với dữ liệu trong order.
+5. Chỉ xem là thành công khi các thông tin hợp lệ và mã kết quả giao dịch/thanh toán đều là "00".
+4. Nếu thanh toán thành công
+Server chuyển order qua payment_confirming, đánh dấu paymentStatus: "paid" và lưu mã phản hồi, mã giao dịch, thời điểm thanh toán. Sau đó hệ thống trừ tồn kho và chuyển order sang placed. Cuối cùng cart thường được làm trống; cart “Mua ngay” được xóa cùng cookie buyNowCartId.
+Nếu lúc VNPay trả về, tồn kho không còn đủ, code vẫn giữ đơn ở trạng thái placed và paid, đồng thời ghi lịch sử yêu cầu kiểm tra tồn kho. Đây là trường hợp cần nhân viên xử lý.
+5. Nếu thanh toán thất bại và thử lại
+Order vẫn ở payment_pending, nhưng paymentStatus chuyển thành failed. Trang kết quả hiện nút Thử thanh toán VNPay lại. Khi khách thử lại, server kiểm tra quyền sở hữu và trạng thái đơn, tạo paymentTxnRef mới, đặt trạng thái thanh toán về pending, rồi tạo URL VNPay mới. Giỏ chỉ được dọn sau khi thanh toán thành công.
+Điểm cần nhớ khi trình bày: theo code hiện tại, kho được trừ khi xử lý kết quả VNPay thành công, không phải lúc vừa tạo đơn. Kết quả thanh toán được cập nhật qua Return URL của trình duyệt; dự án chưa cấu hình IPN
+
+
+
+Khách chưa đăng nhập và khách đã đăng nhập đi qua cùng luồng đặt hàng. Khác biệt chính là server xác định chủ đơn và xác thực địa chỉ bằng mã nào.
+1. Khi mở checkout
+- Server lấy hoặc tạo guestId cho trình duyệt.
+- Nếu đã đăng nhập, req.user có thông tin tài khoản; nếu chưa, req.user là null.
+- Địa chỉ được tải theo chủ sở hữu:
+  - Guest: địa chỉ có owner_id là guestId.
+  - Khách đăng nhập: địa chỉ có owner_id là ID tài khoản.
+- Checkout chọn cart mua ngay nếu có buyNowCartId; nếu không thì dùng cart thường cartId.
+2. Khi bấm đặt hàng
+Trong placeOrder, server thực hiện lần lượt:
+1. Kiểm tra phương thức thanh toán là COD hoặc VNPay. Nếu chọn VNPay nhưng cửa hàng chưa cấu hình, yêu cầu quay lại checkout.
+2. Xác thực địa chỉ được chọn thuộc đúng chủ hiện tại. Địa chỉ chỉ được tìm theo ID và owner_id/customer_id tương ứng, nên không thể chỉ gửi ID địa chỉ của người khác để dùng.
+3. Đọc cart từ MongoDB, kiểm tra sản phẩm còn hoạt động, lấy lại giá và tính tổng ở server.
+4. Tạo order chứa thông tin người nhận, địa chỉ giao hàng, ghi chú, các dòng sản phẩm và giá tại thời điểm đặt.
+3. Khác nhau giữa guest và khách đăng nhập
+	Khách chưa đăng nhập	Khách đã đăng nhập
+Nhận diện	Cookie guestId	req.user._id từ phiên đăng nhập
+Chủ địa chỉ được kiểm tra	owner_id = guestId	owner_id = ID tài khoản
+Liên kết đơn hàng	guest_id = guestId; customer_id để trống	customer_id = ID tài khoản; đồng thời vẫn ghi guest_id của trình duyệt
+Tra cứu đơn	Có thể dùng guestId; cũng có thể tra bằng mã đơn và số điện thoại để được cấp cookie orderAccess	Xem đơn theo customer_id của tài khoản
+
+
+Nếu guest đăng nhập về sau, hệ thống có bước liên kết một số đơn guest với tài khoản dựa trên email đơn hàng trùng email tài khoản và đơn chưa có customer_id.
+4. COD và VNPay xử lý khác nhau ra sao?
+- COD: server kiểm tra và trừ tồn kho trước khi lưu order. Nếu tạo order lỗi, server hoàn lại phần tồn kho đã trừ. Khi lưu thành công, cart thường được làm trống; cart mua ngay bị xóa và cookie buyNowCartId bị xóa.
+- VNPay: order được lưu với trạng thái payment_pending, thanh toán pending, rồi trình duyệt được chuyển sang VNPay. Khi VNPay trả kết quả, server xác minh phản hồi; nếu thành công thì cập nhật đơn, xử lý tồn kho và dọn cart. Nếu thanh toán thất bại, order vẫn được lưu ở trạng thái chờ thanh toán/thất bại để khách có thể thử thanh toán lại.

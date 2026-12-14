@@ -51,3 +51,11 @@ Hệ thống hỗ trợ toàn bộ quy trình mua sắm trực tuyến đồ t�
 ### Reset server:
 
 taskkill /IM node.exe /F
+
+### BANK NCB
+
+Ngân hàng	NCB
+Số thẻ	9704198526191432198
+Tên chủ thẻ	NGUYEN VAN A
+Ngày phát hành	07/15
+Mật khẩu OTP	123456

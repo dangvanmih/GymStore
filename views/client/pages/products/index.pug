@@ -74,17 +74,6 @@ block main
                   else
                     li.text-muted.small.text-center Không có kích thước
 
-            //- Sắp xếp
-            .sort-group.ms-auto
-              .dropdown
-                button.btn.btn-outline-dark.dropdown-toggle.btn-sm.d-flex.align-items-center.gap-2(type="button" data-bs-toggle="dropdown" aria-expanded="false")
-                  i.fa-solid.fa-arrow-down-wide-short
-                  | Sắp xếp
-                ul.dropdown-menu.dropdown-menu-end.shadow-sm
-                  li: a.dropdown-item.active(href="#") Sản phẩm nổi bật
-                  li: a.dropdown-item(href="#") Giá: Tăng dần
-                  li: a.dropdown-item(href="#") Giá: Giảm dần
-
     //- 5. DANH SÁCH SẢN PHẨM (Có class product-list-row để AJAX nhồi dữ liệu vào đây)
     .row.product-list-row
       if (products && products.length > 0)
