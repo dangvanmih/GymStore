@@ -35,6 +35,7 @@ block main
       .row
         each item in productFeatured 
           .col-md-3.col-6.mb-4
+            //- itemOutOfStock lưu giá trị boolean nếu ! (true là còn hàng thì phủ định biến itemOutOfStock = false, false là hết hàng thì phủ định biến itemOutOfStock = true)
             - const itemOutOfStock = item.hasVariants ? !(item.variants || []).some(variant => Number(variant.stock) > 0) : !(Number(item.stock) > 0);
             .product-item(class=(itemOutOfStock ? "is-out-of-stock" : ""))
               .inner-image

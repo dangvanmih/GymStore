@@ -15,7 +15,7 @@ const getGuestId = (req, res) => {
     res.cookie("guestId", guestId, {
       maxAge: 1000 * 60 * 60 * 24 * 365,
       httpOnly: true,
-      sameSite: "lax"
+      sameSite: "lax",
     });
   }
   return guestId;
@@ -23,37 +23,61 @@ const getGuestId = (req, res) => {
 
 //Tính đơn giá bán thực tế
 const getUnitPrice = (product, variant) => {
-  const basePrice = Number(variant ? variant.price : product.price) || 0;
-  const savedPrice = Number(variant ? variant.priceNew : 0) || 0;
+  // giá bán thực tế
+  const basePrice = Number(variant ? variant.price : product.price) || 0; //giá gốc
+  const savedPrice = Number(variant ? variant.priceNew : 0) || 0; // giá đã giảm
   if (savedPrice > 0) return savedPrice;
   const discount = Number(product.discountPercentage) || 0;
   return discount > 0
-    ? Math.round((basePrice * (100 - discount) / 100) / 10000) * 10000
+    ? Math.round((basePrice * (100 - discount)) / 100 / 10000) * 10000
     : basePrice;
 };
 
 // Giảm tồn kho cho các sản phẩm trong đơn, nếu có lỗi thì hoàn tác lại.
-const decrementOrderStock = async items => {
+const decrementOrderStock = async (items) => {
   const changed = [];
   try {
     for (const item of items) {
       const isVariant = Boolean(item.size || item.color);
       const filter = isVariant
-        ? { _id: item.product_id, variants: { $elemMatch: { size: item.size || "", color: item.color || "", stock: { $gte: item.quantity } } } }
+        ? {
+            _id: item.product_id,
+            variants: {
+              $elemMatch: {
+                size: item.size || "",
+                color: item.color || "",
+                stock: { $gte: item.quantity },
+              },
+            },
+          }
         : { _id: item.product_id, stock: { $gte: item.quantity } };
       const update = isVariant
         ? { $inc: { "variants.$.stock": -item.quantity } }
         : { $inc: { stock: -item.quantity } };
-      const updated = await Product.findOneAndUpdate(filter, update, { new: true }).select("_id");
-      if (!updated) throw new Error(`Sản phẩm ${item.title} vừa hết hàng hoặc không đủ tồn kho.`);
+      const updated = await Product.findOneAndUpdate(filter, update, {
+        new: true,
+      }).select("_id");
+      if (!updated)
+        throw new Error(
+          `Sản phẩm ${item.title} vừa hết hàng hoặc không đủ tồn kho.`,
+        );
       changed.push(item);
     }
   } catch (error) {
     for (const item of changed.reverse()) {
       const isVariant = Boolean(item.size || item.color);
       await Product.updateOne(
-        isVariant ? { _id: item.product_id, variants: { $elemMatch: { size: item.size || "", color: item.color || "" } } } : { _id: item.product_id },
-        isVariant ? { $inc: { "variants.$.stock": item.quantity } } : { $inc: { stock: item.quantity } }
+        isVariant
+          ? {
+              _id: item.product_id,
+              variants: {
+                $elemMatch: { size: item.size || "", color: item.color || "" },
+              },
+            }
+          : { _id: item.product_id },
+        isVariant
+          ? { $inc: { "variants.$.stock": item.quantity } }
+          : { $inc: { stock: item.quantity } },
       ).catch(() => {});
     }
     throw error;
@@ -61,20 +85,31 @@ const decrementOrderStock = async items => {
 };
 
 // Trả tồn kho cho các sản phẩm trong đơn, dùng khi rollback khi có lỗi.
-const incrementOrderStock = async items => {
+const incrementOrderStock = async (items) => {
   for (const item of items) {
     const isVariant = Boolean(item.size || item.color);
     await Product.updateOne(
-      isVariant ? { _id: item.product_id, variants: { $elemMatch: { size: item.size || "", color: item.color || "" } } } : { _id: item.product_id },
-      isVariant ? { $inc: { "variants.$.stock": item.quantity } } : { $inc: { stock: item.quantity } }
+      isVariant
+        ? {
+            _id: item.product_id,
+            variants: {
+              $elemMatch: { size: item.size || "", color: item.color || "" },
+            },
+          }
+        : { _id: item.product_id },
+      isVariant
+        ? { $inc: { "variants.$.stock": item.quantity } }
+        : { $inc: { stock: item.quantity } },
     );
   }
 };
 // Lấy thông tin giỏ hàng từ database, tính lại giá và kiểm tra tồn kho.
-const getCartLines = async cartId => {
-  if (!/^[a-f\d]{24}$/i.test(cartId || "")) return { cart: null, lines: [], subtotal: 0 };
+const getCartLines = async (cartId) => {
+  if (!/^[a-f\d]{24}$/i.test(cartId || ""))
+    return { cart: null, lines: [], subtotal: 0 };
   const cart = await Cart.findById(cartId).lean();
-  if (!cart || !cart.products.length) return { cart, lines: [], subtotal: 0, invalidCount: 0 };
+  if (!cart || !cart.products.length)
+    return { cart, lines: [], subtotal: 0, invalidCount: 0 };
 
   const lines = [];
   let invalidCount = 0;
@@ -82,7 +117,7 @@ const getCartLines = async cartId => {
     const product = await Product.findOne({
       _id: cartItem.product_id,
       status: "active",
-      deleted: false
+      deleted: false,
     }).lean();
     if (!product) {
       invalidCount++;
@@ -90,9 +125,11 @@ const getCartLines = async cartId => {
     }
 
     const variant = product.hasVariants
-      ? (product.variants || []).find(item =>
-        (item.size || "") === (cartItem.size || "") &&
-        (item.color || "") === (cartItem.color || ""))
+      ? (product.variants || []).find(
+          (item) =>
+            (item.size || "") === (cartItem.size || "") &&
+            (item.color || "") === (cartItem.color || ""),
+        )
       : null;
     if (product.hasVariants && !variant) {
       invalidCount++;
@@ -110,17 +147,25 @@ const getCartLines = async cartId => {
       quantity,
       originalPrice: Number(variant ? variant.price : product.price) || 0,
       price,
-      costPrice: Number(variant && variant.costPrice) || Number(product.costPrice) || 0,
+      costPrice:
+        Number(variant && variant.costPrice) || Number(product.costPrice) || 0,
       discountPercentage: Number(product.discountPercentage) || 0,
       total: price * quantity,
       stock: Number(variant ? variant.stock : product.stock) || 0,
       hasVariant: Boolean(product.hasVariants),
-      variant: variant ? { size: variant.size, color: variant.color } : null
+      variant: variant ? { size: variant.size, color: variant.color } : null,
     });
   }
 
-  const subtotal = lines.reduce((sum, line) => sum + line.originalPrice * line.quantity, 0);
-  const discountTotal = lines.reduce((sum, line) => sum + Math.max(0, line.originalPrice - line.price) * line.quantity, 0);
+  const subtotal = lines.reduce(
+    (sum, line) => sum + line.originalPrice * line.quantity,
+    0,
+  );
+  const discountTotal = lines.reduce(
+    (sum, line) =>
+      sum + Math.max(0, line.originalPrice - line.price) * line.quantity,
+    0,
+  );
   const total = subtotal - discountTotal;
   return { cart, lines, subtotal, discountTotal, total, invalidCount };
 };
@@ -130,15 +175,23 @@ module.exports.index = async (req, res) => {
   try {
     const guestId = getGuestId(req, res);
     const checkoutCartId = req.cookies.buyNowCartId || req.cookies.cartId;
-    const { lines, subtotal, discountTotal, total, invalidCount } = await getCartLines(checkoutCartId);
+    const { lines, subtotal, discountTotal, total, invalidCount } =
+      await getCartLines(checkoutCartId);
     if (!lines.length || invalidCount) {
-      req.flash("error", invalidCount ? "Có sản phẩm trong giỏ không còn khả dụng. Vui lòng kiểm tra lại giỏ hàng." : "Giỏ hàng đang trống.");
+      req.flash(
+        "error",
+        invalidCount
+          ? "Có sản phẩm trong giỏ không còn khả dụng. Vui lòng kiểm tra lại giỏ hàng."
+          : "Giỏ hàng đang trống.",
+      );
       return res.redirect("/cart");
     }
     const ownerId = req.user ? String(req.user._id) : guestId;
     const addresses = await Address.find({
-      $or: [{ owner_id: ownerId }, { customer_id: ownerId }]
-    }).sort({ isDefault: -1, createdAt: -1 }).lean();
+      $or: [{ owner_id: ownerId }, { customer_id: ownerId }],
+    })
+      .sort({ isDefault: -1, createdAt: -1 })
+      .lean();
     res.render("client/pages/checkout/index", {
       pageTitle: "Thanh toán",
       lines,
@@ -147,7 +200,10 @@ module.exports.index = async (req, res) => {
       total,
       addresses,
       vnpayEnabled: vnpay.isConfigured(),
-      defaultAddressId: String((addresses.find(address => address.isDefault) || addresses[0] || {})._id || "")
+      defaultAddressId: String(
+        (addresses.find((address) => address.isDefault) || addresses[0] || {})
+          ._id || "",
+      ),
     });
   } catch (error) {
     console.log("Lỗi trang thanh toán:", error);
@@ -160,9 +216,18 @@ module.exports.index = async (req, res) => {
 module.exports.addAddress = async (req, res) => {
   try {
     const guestId = getGuestId(req, res);
-    const fields = ["recipientName", "phone", "province", "district", "ward", "streetAddress"];
-    const values = Object.fromEntries(fields.map(field => [field, String(req.body[field] || "").trim()]));
-    if (fields.some(field => !values[field])) {
+    const fields = [
+      "recipientName",
+      "phone",
+      "province",
+      "district",
+      "ward",
+      "streetAddress",
+    ];
+    const values = Object.fromEntries(
+      fields.map((field) => [field, String(req.body[field] || "").trim()]),
+    );
+    if (fields.some((field) => !values[field])) {
       req.flash("error", "Vui lòng điền đầy đủ thông tin địa chỉ.");
       return res.redirect(req.get("Referer"));
     }
@@ -171,19 +236,22 @@ module.exports.addAddress = async (req, res) => {
     const addressData = {
       ...values,
       email: String(req.body.email || "").trim(),
-      label: String(req.body.label || "Nhà riêng").trim()
+      label: String(req.body.label || "Nhà riêng").trim(),
     };
 
     const ownerId = req.user ? String(req.user._id) : guestId;
-    const ownerFilter = { $or: [{ owner_id: ownerId }, { customer_id: ownerId }] };
+    const ownerFilter = {
+      $or: [{ owner_id: ownerId }, { customer_id: ownerId }],
+    };
     const existingCount = await Address.countDocuments(ownerFilter);
     const address = new Address({
       ...addressData,
       owner_id: ownerId,
       ...(req.user ? { customer_id: ownerId } : {}),
-      isDefault: existingCount === 0 || shouldBeDefault
+      isDefault: existingCount === 0 || shouldBeDefault,
     });
-    if (address.isDefault) await Address.updateMany(ownerFilter, { $set: { isDefault: false } });
+    if (address.isDefault)
+      await Address.updateMany(ownerFilter, { $set: { isDefault: false } });
     await address.save();
     req.flash("success", "Đã lưu địa chỉ nhận hàng.");
     res.redirect(req.get("Referer"));
@@ -200,10 +268,17 @@ module.exports.deleteAddress = async (req, res) => {
   try {
     const guestId = getGuestId(req, res);
     const ownerId = req.user ? String(req.user._id) : guestId;
-    const ownerFilter = { $or: [{ owner_id: ownerId }, { customer_id: ownerId }] };
-    const address = await Address.findOneAndDelete({ _id: req.params.addressId, ...ownerFilter });
+    const ownerFilter = {
+      $or: [{ owner_id: ownerId }, { customer_id: ownerId }],
+    };
+    const address = await Address.findOneAndDelete({
+      _id: req.params.addressId,
+      ...ownerFilter,
+    });
     if (address?.isDefault) {
-      const nextAddress = await Address.findOne(ownerFilter).sort({ createdAt: 1 });
+      const nextAddress = await Address.findOne(ownerFilter).sort({
+        createdAt: 1,
+      });
       if (nextAddress) {
         nextAddress.isDefault = true;
         await nextAddress.save();
@@ -220,8 +295,8 @@ module.exports.deleteAddress = async (req, res) => {
 // giữ tồn kho, tạo đơn COD chờ xác nhận rồi làm trống giỏ hàng.
 module.exports.placeOrder = async (req, res) => {
   const guestId = getGuestId(req, res);
-  let reserved = [];
-  let savedOrder = null;
+  let reserved = []; //(Danh sách các dòng hàng đã giữ/trừ tồn kho):
+  let savedOrder = null; //(Biến lưu đơn hàng đã ghi vào MongoDB thành công):
   try {
     const paymentMethod = String(req.body.paymentMethod || "cod");
     if (!["cod", "vnpay"].includes(paymentMethod)) {
@@ -229,14 +304,17 @@ module.exports.placeOrder = async (req, res) => {
       return res.redirect("/checkout");
     }
     if (paymentMethod === "vnpay" && !vnpay.isConfigured()) {
-      req.flash("error", "Cửa hàng chưa cấu hình VNPay. Vui lòng chọn COD hoặc thử lại sau.");
+      req.flash(
+        "error",
+        "Cửa hàng chưa cấu hình VNPay. Vui lòng chọn COD hoặc thử lại sau.",
+      );
       return res.redirect("/checkout");
     }
 
     const ownerId = req.user ? String(req.user._id) : guestId;
     const address = await Address.findOne({
       _id: req.body.addressId,
-      $or: [{ owner_id: ownerId }, { customer_id: ownerId }]
+      $or: [{ owner_id: ownerId }, { customer_id: ownerId }],
     }).lean();
     if (!address) {
       req.flash("error", "Vui lòng chọn địa chỉ nhận hàng hợp lệ.");
@@ -245,29 +323,51 @@ module.exports.placeOrder = async (req, res) => {
 
     const isBuyNow = Boolean(req.cookies.buyNowCartId);
     const checkoutCartId = req.cookies.buyNowCartId || req.cookies.cartId;
-    const { cart, lines, subtotal, discountTotal, invalidCount } = await getCartLines(checkoutCartId);
+    const { cart, lines, subtotal, discountTotal, invalidCount } =
+      await getCartLines(checkoutCartId);
     if (!cart || !lines.length || invalidCount) {
-      req.flash("error", "Giỏ hàng đang trống hoặc sản phẩm không còn khả dụng.");
+      req.flash(
+        "error",
+        "Giỏ hàng đang trống hoặc sản phẩm không còn khả dụng.",
+      );
       return res.redirect("/cart");
     }
 
-    if (paymentMethod === "cod") for (const line of lines) {
-      if (line.stock < line.quantity) throw new Error(`Sản phẩm ${line.title} không đủ tồn kho.`);
-      const filter = line.hasVariant
-        ? {
-          _id: line.product_id,
-          variants: { $elemMatch: { size: line.variant.size, color: line.variant.color, stock: { $gte: line.quantity } } }
-        }
-        : { _id: line.product_id, stock: { $gte: line.quantity } };
-      const update = line.hasVariant
-        ? { $inc: { "variants.$.stock": -line.quantity } }
-        : { $inc: { stock: -line.quantity } };
-      const updatedProduct = await Product.findOneAndUpdate(filter, update, { new: true }).select("_id");
-      if (!updatedProduct) throw new Error(`Sản phẩm ${line.title} vừa hết hàng hoặc không đủ tồn kho.`);
-      reserved.push(line);
-    }
+    if (paymentMethod === "cod")
+      for (const line of lines) {
+        if (line.stock < line.quantity)
+          throw new Error(`Sản phẩm ${line.title} không đủ tồn kho.`);
+        const filter = line.hasVariant
+          ? {
+              _id: line.product_id,
+              variants: {
+                $elemMatch: {
+                  size: line.variant.size,
+                  color: line.variant.color,
+                  stock: { $gte: line.quantity },
+                },
+              },
+            }
+          : { _id: line.product_id, stock: { $gte: line.quantity } };
+        const update = line.hasVariant
+          ? { $inc: { "variants.$.stock": -line.quantity } }
+          : { $inc: { stock: -line.quantity } };
+        const updatedProduct = await Product.findOneAndUpdate(filter, update, {
+          new: true,
+        }).select("_id");
+        if (!updatedProduct)
+          throw new Error(
+            `Sản phẩm ${line.title} vừa hết hàng hoặc không đủ tồn kho.`,
+          );
+        reserved.push(line);
+      }
 
-    const fullAddress = [address.streetAddress, address.ward, address.district, address.province].join(", ");
+    const fullAddress = [
+      address.streetAddress,
+      address.ward,
+      address.district,
+      address.province,
+    ].join(", ");
     // tạo mã đơn
     const orderNumber = `GS${Date.now()}${crypto.randomBytes(2).toString("hex").toUpperCase()}`;
     const order = new Order({
@@ -276,30 +376,37 @@ module.exports.placeOrder = async (req, res) => {
       customer_id: req.user ? String(req.user._id) : "",
       guest_id: guestId,
       cart_id: String(cart._id),
-      customer: { fullName: address.recipientName, phone: address.phone, email: address.email },
+      customer: {
+        fullName: address.recipientName,
+        phone: address.phone,
+        email: address.email,
+      },
       shippingAddress: {
         label: address.label,
         province: address.province,
         district: address.district,
         ward: address.ward,
         streetAddress: address.streetAddress,
-        fullAddress
+        fullAddress,
       },
       note: String(req.body.note || "").trim(),
       products: lines.map(({ stock, hasVariant, variant, ...item }) => item),
-      subtotal,
-      discountTotal,
+      subtotal, // tổng tiền tạm tính
+      discountTotal, // tổng tiền được giảm
       shippingFee: 0,
       total: subtotal - discountTotal,
       status: paymentMethod === "vnpay" ? "payment_pending" : "placed",
       paymentMethod,
       paymentStatus: paymentMethod === "vnpay" ? "pending" : "unpaid",
-      statusHistory: [{ status: "placed", note: "Khách hàng gửi yêu cầu đặt hàng." }]
+      statusHistory: [
+        { status: "placed", note: "Khách hàng gửi yêu cầu đặt hàng." },
+      ],
     });
-    const paymentUrl = paymentMethod === "vnpay" ? vnpay.createPaymentUrl(order, req) : "";
+    const paymentUrl =
+      paymentMethod === "vnpay" ? vnpay.createPaymentUrl(order, req) : "";
     await order.save();
     savedOrder = order;
-
+    // Xóa giỏ hàng hoặc làm trống giỏ hàng sau khi tạo đơn thành công.
     if (paymentMethod === "cod") {
       if (isBuyNow) {
         await Cart.deleteOne({ _id: cart._id });
@@ -312,9 +419,18 @@ module.exports.placeOrder = async (req, res) => {
     return res.redirect(`/orders/${order._id}/complete`);
   } catch (error) {
     if (savedOrder) return res.redirect(`/orders/${savedOrder._id}/complete`);
+    // cộng trả tồn kho đúng cho các sản phẩm đã trừ trước đó.
     for (const line of reserved.reverse()) {
       const filter = line.hasVariant
-        ? { _id: line.product_id, variants: { $elemMatch: { size: line.variant.size, color: line.variant.color } } }
+        ? {
+            _id: line.product_id,
+            variants: {
+              $elemMatch: {
+                size: line.variant.size,
+                color: line.variant.color,
+              },
+            },
+          }
         : { _id: line.product_id };
       const update = line.hasVariant
         ? { $inc: { "variants.$.stock": line.quantity } }
@@ -322,7 +438,10 @@ module.exports.placeOrder = async (req, res) => {
       await Product.updateOne(filter, update).catch(() => {});
     }
     console.log("Lỗi tạo đơn hàng:", error);
-    req.flash("error", error.message || "Không thể tạo đơn hàng. Vui lòng thử lại.");
+    req.flash(
+      "error",
+      error.message || "Không thể tạo đơn hàng. Vui lòng thử lại.",
+    );
     res.redirect(req.get("Referer"));
   }
 };
@@ -335,21 +454,44 @@ module.exports.vnpayReturn = async (req, res) => {
       req.flash("error", "Không xác minh được kết quả trả về từ VNPay.");
       return res.redirect("/orders");
     }
-    const order = await Order.findOne({ paymentTxnRef: String(req.query.vnp_TxnRef || "") });
+    const order = await Order.findOne({
+      paymentTxnRef: String(req.query.vnp_TxnRef || ""),
+    });
     const guestId = req.cookies.guestId || req.cookies.customerId || "";
-    const isAccountOwner = req.user && order?.customer_id === String(req.user._id);
-    if (!order || (!isAccountOwner && order.guest_id !== guestId && order.customer_id !== guestId)) return res.redirect("/orders");
+    const isAccountOwner =
+      req.user && order?.customer_id === String(req.user._id);
+    if (
+      !order ||
+      (!isAccountOwner &&
+        order.guest_id !== guestId &&
+        order.customer_id !== guestId)
+    )
+      return res.redirect("/orders");
 
-    const correctMerchant = req.query.vnp_TmnCode === process.env.VNPAY_TMN_CODE;
-    const correctAmount = Number(req.query.vnp_Amount) === Math.round(order.total * 100);
+    const correctMerchant =
+      req.query.vnp_TmnCode === process.env.VNPAY_TMN_CODE;
+    const correctAmount =
+      Number(req.query.vnp_Amount) === Math.round(order.total * 100);
     const validPaymentResponse = correctMerchant && correctAmount;
-    const callbackSuccess = validPaymentResponse &&
-      req.query.vnp_ResponseCode === "00" && req.query.vnp_TransactionStatus === "00";
+    const callbackSuccess =
+      validPaymentResponse &&
+      req.query.vnp_ResponseCode === "00" &&
+      req.query.vnp_TransactionStatus === "00";
     const paymentNotice = !validPaymentResponse
-      ? { success: false, message: "Thông tin giao dịch không khớp với đơn hàng. Hãy liên hệ cửa hàng để được hỗ trợ." }
+      ? {
+          success: false,
+          message:
+            "Thông tin giao dịch không khớp với đơn hàng. Hãy liên hệ cửa hàng để được hỗ trợ.",
+        }
       : callbackSuccess
-        ? { success: true, message: "Thanh toán VNPay thành công. Đơn hàng đã được cập nhật." }
-        : { success: false, message: `Thanh toán chưa thành công (mã ${req.query.vnp_ResponseCode || "không rõ"}). Bạn có thể thử thanh toán lại từ trang chi tiết đơn hàng.` };
+        ? {
+            success: true,
+            message: "Thanh toán VNPay thành công. Đơn hàng đã được cập nhật.",
+          }
+        : {
+            success: false,
+            message: `Thanh toán chưa thành công (mã ${req.query.vnp_ResponseCode || "không rõ"}). Bạn có thể thử thanh toán lại từ trang chi tiết đơn hàng.`,
+          };
 
     if (validPaymentResponse && order.paymentStatus === "pending") {
       if (!callbackSuccess) {
@@ -359,9 +501,21 @@ module.exports.vnpayReturn = async (req, res) => {
         await order.save();
       } else if (order.status === "payment_pending") {
         const claimed = await Order.findOneAndUpdate(
-          { _id: order._id, status: "payment_pending", paymentStatus: "pending" },
-          { $set: { status: "payment_confirming", paymentStatus: "paid", paymentResponseCode: "00", paymentTransactionNo: String(req.query.vnp_TransactionNo || ""), paidAt: new Date() } },
-          { new: true }
+          {
+            _id: order._id,
+            status: "payment_pending",
+            paymentStatus: "pending",
+          },
+          {
+            $set: {
+              status: "payment_confirming",
+              paymentStatus: "paid",
+              paymentResponseCode: "00",
+              paymentTransactionNo: String(req.query.vnp_TransactionNo || ""),
+              paidAt: new Date(),
+            },
+          },
+          { new: true },
         );
         if (claimed) {
           let stockDecremented = false;
@@ -369,23 +523,38 @@ module.exports.vnpayReturn = async (req, res) => {
             await decrementOrderStock(claimed.products);
             stockDecremented = true;
             claimed.status = "placed";
-            claimed.statusHistory.push({ status: "placed", note: "Khách hàng thanh toán VNPay thành công và gửi yêu cầu đặt hàng." });
+            claimed.statusHistory.push({
+              status: "placed",
+              note: "Khách hàng thanh toán VNPay thành công và gửi yêu cầu đặt hàng.",
+            });
             await claimed.save();
           } catch (error) {
-            if (stockDecremented) await incrementOrderStock(claimed.products).catch(() => {});
+            if (stockDecremented)
+              await incrementOrderStock(claimed.products).catch(() => {});
             claimed.status = "placed";
             claimed.paymentStatus = "paid";
-            claimed.statusHistory.push({ status: "placed", note: "Thanh toán VNPay thành công; cần kiểm tra tồn kho trước khi xử lý." });
+            claimed.statusHistory.push({
+              status: "placed",
+              note: "Thanh toán VNPay thành công; cần kiểm tra tồn kho trước khi xử lý.",
+            });
             await claimed.save();
-            console.log("VNPay đã thanh toán nhưng cần kiểm tra tồn kho:", error);
+            console.log(
+              "VNPay đã thanh toán nhưng cần kiểm tra tồn kho:",
+              error,
+            );
           }
           try {
-            const cart = await Cart.findById(claimed.cart_id).select("_id").lean();
+            const cart = await Cart.findById(claimed.cart_id)
+              .select("_id")
+              .lean();
             if (cart && req.cookies.buyNowCartId === String(cart._id)) {
               await Cart.deleteOne({ _id: cart._id });
               res.clearCookie("buyNowCartId");
             } else if (cart) {
-              await Cart.updateOne({ _id: cart._id }, { $set: { products: [] } });
+              await Cart.updateOne(
+                { _id: cart._id },
+                { $set: { products: [] } },
+              );
             }
           } catch (error) {
             console.log("Lá»—i xÃ³a giá» sau thanh toÃ¡n VNPay:", error);
@@ -397,7 +566,7 @@ module.exports.vnpayReturn = async (req, res) => {
     return res.render("client/pages/checkout/complete", {
       pageTitle: "Kết quả thanh toán",
       order: await Order.findById(order._id).lean(),
-      paymentNotice
+      paymentNotice,
     });
   } catch (error) {
     console.log("Lỗi VNPay Return URL:", error);
@@ -419,10 +588,15 @@ module.exports.retryVnpay = async (req, res) => {
       $or: [
         { guest_id: guestId },
         { customer_id: guestId },
-        ...(req.user ? [{ customer_id: String(req.user._id) }] : [])
-      ]
+        ...(req.user ? [{ customer_id: String(req.user._id) }] : []),
+      ],
     });
-    if (!order || order.status !== "payment_pending" || order.paymentMethod !== "vnpay" || order.paymentStatus !== "failed") {
+    if (
+      !order ||
+      order.status !== "payment_pending" ||
+      order.paymentMethod !== "vnpay" ||
+      order.paymentStatus !== "failed"
+    ) {
       req.flash("error", "Đơn hàng này chưa thể thanh toán lại.");
       return res.redirect("/orders");
     }
@@ -451,11 +625,14 @@ module.exports.complete = async (req, res) => {
       $or: [
         { guest_id: guestId },
         { customer_id: guestId },
-        ...(req.user ? [{ customer_id: String(req.user._id) }] : [])
-      ]
+        ...(req.user ? [{ customer_id: String(req.user._id) }] : []),
+      ],
     }).lean();
     if (!order) return res.redirect("/");
-    res.render("client/pages/checkout/complete", { pageTitle: "Đặt hàng thành công", order });
+    res.render("client/pages/checkout/complete", {
+      pageTitle: "Đặt hàng thành công",
+      order,
+    });
   } catch (error) {
     res.redirect("/");
   }

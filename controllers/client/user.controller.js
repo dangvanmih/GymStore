@@ -510,13 +510,13 @@ async function establishCustomerSession(req, res, user) {
   let guestCart = guestCartId ? await Cart.findById(guestCartId) : null;
   let accountCart = await Cart.findOne({ user_id: String(user._id) });
 
-  //Tài khoản chưa có giỏ, nhưng khi làm guest đã thêm đồ vào giỏ, thì gán giỏ guest cho tài khoản.
+  // trường hợp Tài khoản khách đã đăng nhập chưa có giỏ, nhưng khi làm guest đã thêm đồ vào giỏ, thì gán giỏ guest cho tài khoản.
   if (!accountCart && guestCart) {
     accountCart = guestCart;
     accountCart.user_id = String(user._id);
     accountCart.expiresAt = undefined;
     await accountCart.save();
-  } else if ( //Cả tài khoản lẫn khách đều đang có giỏ riêng
+  } else if ( // trường hợp Cả tài khoản khách đã đăng nhập lẫn khách đều đang có giỏ riêng thì gộp giỏ hàng nếu sản phẩm trùng thì cộng dồn số lượng.
     accountCart &&
     guestCart &&
     String(accountCart._id) !== String(guestCart._id)
@@ -563,6 +563,7 @@ async function establishCustomerSession(req, res, user) {
   res.cookie("tokenUser", user.tokenUser, { httpOnly: true, sameSite: "lax" });
 }
 
+//để gắn các đơn hàng cũ đặt cùng email (chưa có customer_id) vào tài khoản vừa đăng nhập.
 async function linkOrdersToAccount(user) {
   if (!user.email) return;
   const escapedEmail = user.email.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
